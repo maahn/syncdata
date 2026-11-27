@@ -73,7 +73,8 @@ def testAppRendersRowsFromStateFiles(sandbox):
     async def scenario(app, pilot):
         table = app.query_one("#instruments")
         rows = [table.get_row_at(i)[0] for i in range(table.row_count)]
-        assert rows == ["inst@site", "other@site"]
+        # the running instrument comes before the one that finished fine
+        assert rows == ["other@site", "inst@site"]
         summary = str(app.query_one("#summary").content)
         assert "running: 1" in summary
         disturbances = str(app.query_one("#disturbances").content)
@@ -289,6 +290,52 @@ def testBackButtonsCloseTheScreens(sandbox):
         await pilot.click("#back")
         await pilot.pause()
         assert not isinstance(app.screen, synctui.ViewerScreen)
+
+    run(scenario)
+
+
+def testProblemsComeFirstAndAreColoured(sandbox):
+    syncstate.writeStatus("a_ok@site", status())
+    syncstate.writeStatus("b_run@site", status(running=True, result="running"))
+    syncstate.writeStatus("c_bad@site", status(result="rsync_failed", error="rsync: boom"))
+    syncstate.writeStatus("d_warn@site", status(result="no_new_data"))
+
+    async def scenario(app, pilot):
+        table = app.query_one("#instruments")
+        rows = [table.get_row_at(i)[0] for i in range(table.row_count)]
+        assert rows == ["c_bad@site", "d_warn@site", "b_run@site", "a_ok@site"]
+        statusCell = table.get_row_at(0)[1]
+        assert statusCell.style == "bold red"
+        # the reason is in the table, not only in the dialog
+        assert "rsync: boom" in table.get_row_at(0)[3]
+
+    run(scenario)
+
+
+def testDisturbancesSitAboveTheTable(sandbox):
+    async def scenario(app, pilot):
+        disturbances = app.query_one("#disturbances").region
+        table = app.query_one("#instruments").region
+        assert disturbances.y < table.y
+
+    run(scenario)
+
+
+def testDialogShowsEventsAndTheHandLog(sandbox):
+    syncstate.writeStatus("inst@site", status(result="partial", error="rsync: a\nrsync error: b"))
+    syncstate.appendEvent("sync_done", "inst@site", "partial, 12 bytes")
+    syncstate.appendEvent("sync_done", "other@site", "ok, 1 bytes")
+    logDir = sandbox / "logs"
+    logDir.mkdir(exist_ok=True)
+    (logDir / "hand_inst@site.log").write_text("### START x\nsomething happened\n")
+
+    async def scenario(app, pilot):
+        await pilot.click("#instruments", offset=(10, 1))
+        text = str(app.screen.query_one("#dialogText").content)
+        assert "rsync error: b" in text  # the whole error, not the first line
+        assert "Recent events:" in text and "partial, 12 bytes" in text
+        assert "ok, 1 bytes" not in text  # only this instrument's events
+        assert "something happened" in text
 
     run(scenario)
 

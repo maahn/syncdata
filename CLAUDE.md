@@ -29,18 +29,20 @@ This is an automated rsync-based synchronization tool for scientific instrument 
 3. **alerts.py** - Endpoint alerts, replay and problem report
    - One disturbance per endpoint (host:port) instead of one message per instrument and run
    - Opens after 2 failed runs in a row, closes after 2 successes, reminds every 24 h with the duration
+   - A dead cron (no run for `cronMaxAge`, default 2 h) and a pile-up (`alertsBulkThreshold`, default 5, instruments failing at once) are single alarms to the overview channel; they remind every 24 h, resolve with a message and honour acknowledge/mute
    - 48 h without new data, runs hanging longer than 2 h and realtime quicklooks older than 2 h (`realtimeMaxAge` override) are alarms of their own
    - State in `state/alerts.json` so cron runs survive
    - `--replay logs/` simulates the logic on recorded history logs; `--overview` reports problems to Mattermost (only when something is wrong, not daily)
    - Until `"alertsDryRun": false` is set in config.json, alerts.py only logs what it would send
 
 4. **statusview.py** - Shared view data (plain strings, no textual)
-   - Builds the summary, per-instrument rows and disturbance lines used by the GUI and `syncdata.py status`
+   - Builds the summary, per-instrument rows (sorted problems first, with a `severity`) and disturbance lines (endpoints with their instruments, silent cron, pile-up) used by the GUI and `syncdata.py status`
 
 5. **synctui.py** - Terminal GUI (textual)
    - Reads only `state/` every 1.5 s, never syncs and never locks
    - A click on an instrument opens a dialog (status, current file, Back/Cancel and start buttons; on a running instrument Cancel sends SIGTERM to the run, which kills rsync and writes the result `cancelled`; only on the host that runs it); started syncs run detached (`start_new_session=True`)
-   - Key bindings: s start, l log, e events, a acknowledge, m mute, q quit
+   - Key bindings: s start, l log, e events, a silence reminders (acknowledge), m mute, q quit
+   - Disturbances sit above the table; the instrument dialog shows the whole error, the instrument's recent events and the log of GUI-started syncs
 
 6. **realtimedata.py** - Real-time status fetcher
    - Runs standalone (`syncdata-realtime`, own 10-min cron) or via `syncdata realtime [instrument]`

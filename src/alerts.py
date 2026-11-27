@@ -45,6 +45,8 @@ NO_DATA = 48 * 3600  # s; alarm after 48 h without new data
 HANG = 2 * 3600  # s; a run hanging this long is unusual
 MUTE = 12 * 3600  # s; [m] in the GUI mutes messages for 12 h
 REALTIME_AGE = 2 * 3600  # s; quicklooks older than this are unusual
+CRON_SILENT = 2 * 3600  # s; no cron run for this long means cron is dead
+BULK_FAILING = 5  # instruments failing at once that count as a pile-up
 
 # results that count as a failed attempt for the endpoint
 FAILURE_RESULTS = ("connection", "rsync_failed", "partial")
@@ -67,6 +69,8 @@ def loadState():
     state.setdefault("realtime", {})
     state.setdefault("hanging", {})
     state.setdefault("counted", {})
+    state.setdefault("cron", {})
+    state.setdefault("bulk", {})
     state.setdefault("mutedUntil", None)
     return state
 
@@ -371,6 +375,125 @@ def checkHanging(state, configs, statuses, now):
             entry["lastMessageAt"] = now.isoformat()
 
 
+def overviewChannel(configs):
+    """The channel for messages that belong to no single instrument."""
+    channel = syncdata.CONFIG.get("overviewChannel", "")
+    if channel:
+        return channel
+    for config in configs.values():
+        if config.get("channel", ""):
+            return config["channel"]
+    return ""
+
+
+def lastCronStart(statuses):
+    """When the newest cron run started, or None when none was ever seen."""
+    starts = [
+        syncstate.parseIso(status.get("start"))
+        for status in statuses.values()
+        if status.get("source") == "cron"
+    ]
+    starts = [start for start in starts if start is not None]
+    return max(starts) if starts else None
+
+
+def cronProblem(statuses, now):
+    """(silent, text): has the cron job stopped running?
+
+    config.json "cronMaxAge" (s) overrides the 2 h. Without any cron status
+    (hand-started setups) there is nothing to compare against.
+    """
+    last = lastCronStart(statuses)
+    if last is None:
+        return False, None
+    age = (now - last).total_seconds()
+    if age < syncdata.CONFIG.get("cronMaxAge", CRON_SILENT):
+        return False, None
+    return True, "no cron run for %s (last start %s)" % (
+        humanDuration(age),
+        last.strftime("%d.%m. %H:%M UTC"),
+    )
+
+
+def bulkProblem(statuses):
+    """(piledUp, text, instruments): many instruments failing at once.
+
+    Counts all statuses: sync runs evaluate with just their own instrument.
+
+    config.json "alertsBulkThreshold" overrides the 5; 0 switches it off.
+    """
+    threshold = syncdata.CONFIG.get("alertsBulkThreshold", BULK_FAILING)
+    failing = {
+        instrument: status.get("result")
+        for instrument, status in sorted(statuses.items())
+        if status.get("result") in FAILURE_RESULTS
+        and not (status.get("running") and syncstate.heartbeatFresh(status))
+    }
+    if threshold <= 0 or len(failing) < threshold:
+        return False, None, sorted(failing)
+    names = sorted(failing)
+    shown = ", ".join(names[:10]) + (", ..." if len(names) > 10 else "")
+    return (
+        True,
+        "%i instruments failing at once: %s" % (len(names), shown),
+        names,
+    )
+
+
+def _singleAlarm(state, key, active, now, channels, kind, text, resolveText):
+    """One alarm without a subject: opens, reminds every 24 h, resolves.
+
+    An acknowledged alarm stays open but sends no reminders.
+    """
+    entry = state.setdefault(key, {})
+    if active:
+        if not entry.get("open"):
+            entry.update(
+                open=True,
+                openedAt=now.isoformat(),
+                lastMessageAt=None,
+                acknowledged=False,
+            )
+        last = syncstate.parseIso(entry.get("lastMessageAt"))
+        due = last is None or (
+            not entry.get("acknowledged")
+            and (now - last).total_seconds() >= REMINDER
+        )
+        if due:
+            deliver(state, kind, text, channels, now, dryRun=state.get("dryRun", True))
+            entry["lastMessageAt"] = now.isoformat()
+    elif entry.get("open"):
+        openedAt = syncstate.parseIso(entry.get("openedAt")) or now
+        deliver(
+            state,
+            kind + "_resolve",
+            "%s, interrupted for %s"
+            % (resolveText, humanDuration((now - openedAt).total_seconds())),
+            channels,
+            now,
+            dryRun=state.get("dryRun", True),
+        )
+        entry.update(open=False, lastMessageAt=None, acknowledged=False)
+
+
+def checkCron(state, configs, statuses, now):
+    """Alarm when the cron job itself has stopped."""
+    silent, text = cronProblem(statuses, now)
+    _singleAlarm(
+        state, "cron", silent, now, overviewChannel(configs), "cron", text,
+        "cron runs again",
+    )
+
+
+def checkBulk(state, configs, statuses, now):
+    """One summary message when many instruments fail at once."""
+    piledUp, text, names = bulkProblem(statuses)
+    _singleAlarm(
+        state, "bulk", piledUp, now, overviewChannel(configs), "bulk", text,
+        "failures are down to %i instruments" % len(names),
+    )
+
+
 def realtimeFileAge(config, now):
     """Age of the newest fetched realtime file, in s.
 
@@ -492,12 +615,19 @@ def evaluate(configs=None, now=None):
     if configs is None:
         configs = syncdata.loadInstruments("%s/instruments" % syncdata.ROOT)
     statuses = syncstate.allStatuses()
+    # a sync run evaluates with just its own instrument; the messages that
+    # belong to no instrument need the channels of all of them
+    allConfigs = (
+        syncdata.loadInstruments("%s/instruments" % syncdata.ROOT) or configs
+    )
     outcomes = outcomesFromStatuses(configs, statuses, now)
     applyOutcomes(state, outcomes, now, configs)
     sendDueMessages(state, configs, now)
     checkNoData(state, configs, statuses, now)
     checkRealtimeAge(state, configs, statuses, now)
     checkHanging(state, configs, statuses, now)
+    checkCron(state, allConfigs, statuses, now)
+    checkBulk(state, allConfigs, statuses, now)
     saveState(state)
     return state
 
@@ -516,6 +646,11 @@ def acknowledgeAll(now=None):
             if entry.get("open", False) and not entry.get("acknowledged", False):
                 entry["acknowledged"] = True
                 count += 1
+    for key in ("cron", "bulk"):
+        entry = state[key]
+        if entry.get("open") and not entry.get("acknowledged"):
+            entry["acknowledged"] = True
+            count += 1
     saveState(state)
     return count
 
@@ -712,12 +847,7 @@ def overview(now=None):
     if not problems:
         print("[overview] all ok, no message")
         return text
-    channel = syncdata.CONFIG.get("overviewChannel", "")
-    if not channel:
-        for config in configs.values():
-            if config.get("channel", ""):
-                channel = config["channel"]
-                break
+    channel = overviewChannel(configs)
     dryRun = not syncdata.alertsArmed()
     if dryRun:
         print("[overview dry-run] would send to %s:\n%s" % (channel or "<no channel>", text))

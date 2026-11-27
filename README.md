@@ -231,16 +231,16 @@ Every sync and realtime fetch writes its status to `state/<instrument>.json`, an
 Run it on the server via ssh (`pip install -e .` first, then `syncdata-tui` — bare `syncdata` in a terminal opens it too). It reads only `state/` every 1.5 s and never syncs itself:
 
 ```
-syncdata   running: 2   disturbances: 1   last cron: 13:04 (11 min)
-INSTRUMENT            STATUS      SOURCE  CURRENT / LAST         DATA AGE
-visss2_leader_data    running     cron    2026/11/05  142 MB     3 min
-visss3_leader_data    conn. error cron    for 14 h               14 h
-─ Disturbances ───────────────────────────────────────────
-hyy :2204/:2205  Connection refused  for 23 h  5 instr.  reported
-[s] Start sync  [l] Log  [e] Events  [a] Acknowledge  [m] Mute  [q] Quit
+syncdata   running: 2   disturbances: 2   last cron: 13:04 (11 min)
+hyy :2204/:2205  Connection refused  for 23 h  5 instr. (visss1.., visss2..)  reported
+pile-up: 6 instruments failing at once: visss1_.., visss2_.., ...
+INSTRUMENT            STATUS       SOURCE  CURRENT / LAST                    DATA AGE
+visss3_leader_data    conn. error  cron    for 14 h  Connection refused      14 h
+visss2_leader_data    running      cron    2026/11/05  142 MB  f_0042.jpg    3 min
+[s] Start sync  [l] Log  [e] Events  [a] Silence reminders  [m] Mute  [q] Quit
 ```
 
-A click on an instrument opens a dialog with the status, the file currently being transferred, the last error, start buttons, a Back button and, for a running sync, a "Cancel sync" button that stops it (result "cancelled", only on the host the sync runs on) ("last 3 days" / "last 2 months"). Syncs started from the GUI run detached and survive closing the GUI; the output goes to `logs/hand_<instrument>.log`.
+Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. A click on an instrument opens a dialog with the status, the file currently being transferred, the last error, start buttons, a Back button and, for a running sync, a "Cancel sync" button that stops it (result "cancelled", only on the host the sync runs on) ("last 3 days" / "last 2 months"). Syncs started from the GUI run detached and survive closing the GUI; the output goes to `logs/hand_<instrument>.log`.
 
 ## Global Configuration
 
@@ -257,6 +257,8 @@ cp config.json.example config.json
 | `senderEmail`, `smtpPassword` | Sender address and optional SMTP password |
 | `root` | Base directory containing `instruments/` and `logs/` (default: found by searching upwards from the modules for `config.json`) |
 | `alertsDryRun` | `true` (default): alerts.py only logs what it would send and the per-run messages stay active. `false`: arm the endpoint alerts |
+| `cronMaxAge` | Seconds without any cron run before the cron alarm opens (default `7200`; only when cron statuses exist) |
+| `alertsBulkThreshold` | Number of instruments failing at once that count as a pile-up and send one summary message (default `5`, `0` switches it off) |
 | `overviewChannel` | Mattermost channel for the problem report (`alerts.py --overview`, only sends when something is wrong); falls back to the first instrument channel |
 
 All keys are optional; the file itself is optional.

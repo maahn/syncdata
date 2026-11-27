@@ -69,6 +69,26 @@ def statusLabel(status, now=None):
     }.get(result, "-")
 
 
+# how a row is sorted and coloured: problems first, then what needs a look
+SEVERITY_ORDER = {"error": 0, "warn": 1, "never": 2, "running": 3, "ok": 4}
+
+
+def severity(status, now=None):
+    """error / warn / never / running / ok for one instrument status."""
+    if not status:
+        return "never"
+    if status.get("running") and not syncstate.heartbeatFresh(status, now):
+        return "error"  # aborted: the heartbeat stopped
+    if isRunning(status, now):
+        return "running"
+    result = status.get("result")
+    if result in ("connection", "rsync_failed", "partial"):
+        return "error"
+    if result in ("cancelled", "locked", "remote_dir_missing", "no_new_data"):
+        return "warn"
+    return "ok"
+
+
 def currentLabel(status, now=None):
     """The CURRENT / LAST column: what runs, or what happened last."""
     if not status:
@@ -118,6 +138,8 @@ def disturbanceLines(alertState, configs, now=None):
         ports = "/".join(":%s" % endpoint.rsplit(":", 1)[1] for endpoint in endpoints)
         reason = entries[0][1].get("lastReason") or "unknown"
         reason = reason.split("\n")[0][:40]
+        names = sorted(instruments)
+        shown = ", ".join(names[:4]) + (", ..." if len(names) > 4 else "")
         openedAt = min(
             syncstate.parseIso(entry.get("openedAt"))
             for endpoint, entry in entries
@@ -126,14 +148,15 @@ def disturbanceLines(alertState, configs, now=None):
         since = humanDuration((now - openedAt).total_seconds())
         acknowledged = all(entry.get("acknowledged") for endpoint, entry in entries)
         lines.append(
-            "%s %s  %s  for %s  %i instr.  %s"
+            "%s %s  %s  for %s  %i instr. (%s)  %s"
             % (
                 label,
                 ports,
                 reason,
                 since,
                 len(instruments),
-                "acknowledged" if acknowledged else "reported",
+                shown,
+                "silenced" if acknowledged else "reported",
             )
         )
     return lines
@@ -165,6 +188,7 @@ def build(configs=None, now=None):
                 "status": statusLabel(status, now),
                 "source": (status or {}).get("source", "-"),
                 "current": currentLabel(status, now),
+                "severity": severity(status, now),
                 "dataAge": (
                     humanDuration((now - lastDataAt).total_seconds())
                     if lastDataAt
@@ -183,10 +207,18 @@ def build(configs=None, now=None):
         )
 
     disturbances = disturbanceLines(alertState, configs, now)
-    summary = "syncdata   running: %i   disturbances: %i   last cron: %s" % (
+    # what belongs to no single endpoint: a dead cron and a pile-up of failures
+    cronSilent, cronText = alerts.cronProblem(statuses, now)
+    if cronSilent:
+        disturbances.append("cron: %s" % cronText)
+    piledUp, bulkText, _ = alerts.bulkProblem(statuses)
+    if piledUp:
+        disturbances.append("pile-up: %s" % bulkText)
+    summary = "syncdata   running: %i   disturbances: %i   last cron: %s%s" % (
         running,
         len(disturbances),
         lastCron,
+        " (SILENT!)" if cronSilent else "",
     )
     mutedUntil = alertState.get("mutedUntil")
     if mutedUntil and syncstate.parseIso(mutedUntil) > now:
@@ -194,7 +226,9 @@ def build(configs=None, now=None):
 
     return {
         "summary": summary,
-        "rows": rows,
+        "rows": sorted(
+            rows, key=lambda row: (SEVERITY_ORDER[row["severity"]], row["instrument"])
+        ),
         "disturbances": disturbances,
         "mutedUntil": mutedUntil,
         "alertState": alertState,

@@ -21,6 +21,7 @@ import subprocess
 import sys
 
 try:
+    from rich.text import Text
     from textual.app import App, ComposeResult
     from textual.containers import Horizontal, VerticalScroll
     from textual.screen import ModalScreen
@@ -145,6 +146,13 @@ class StartDialog(CloseOnce, ModalScreen):
                 "long) — the run continues even if this GUI is closed.",
                 "It is only synced regularly once the cron entry exists.",
             ]
+        # everything about this instrument in one place
+        events = instrumentEvents(self.instrument)
+        if events:
+            lines += ["", "Recent events:"] + events
+        handLog = handLogTail(self.instrument)
+        if handLog:
+            lines += ["", "Log of syncs started here:"] + handLog
         if self.running:
             lines += ["", "Already running — start is disabled; Cancel sync stops it."]
         with VerticalScroll(id="startDialog"):
@@ -208,6 +216,34 @@ class ViewerScreen(CloseOnce, ModalScreen):
         self.close()
 
 
+def formatEvent(event):
+    return "%s  %-24s %s  %s" % (
+        event.get("time", "")[:19].replace("T", " "),
+        event.get("instrument") or "-",
+        event.get("kind", ""),
+        event.get("text", "")[:80],
+    )
+
+
+def instrumentEvents(instrument, limit=8):
+    """The last events of one instrument, newest last."""
+    events = [
+        event
+        for event in syncstate.readEvents(500)
+        if event.get("instrument") == instrument
+    ]
+    return [formatEvent(event) for event in events[-limit:]]
+
+
+def handLogTail(instrument, root=None, limit=8):
+    """The last lines of the log of syncs started from the GUI."""
+    try:
+        with open(handLogPath(instrument, root), errors="replace") as f:
+            return [line.rstrip("\n")[:160] for line in f][-limit:]
+    except OSError:
+        return []
+
+
 def historyTail(root=None, limit=200):
     """The last lines of the newest history log."""
     root = root or syncstate.ROOT
@@ -229,26 +265,25 @@ def historyTail(root=None, limit=200):
 
 def eventLines(limit=100):
     """The last events, formatted."""
-    lines = []
-    for event in syncstate.readEvents(limit):
-        lines.append(
-            "%s  %-24s %s  %s"
-            % (
-                event.get("time", "")[:19].replace("T", " "),
-                event.get("instrument") or "-",
-                event.get("kind", ""),
-                event.get("text", "")[:80],
-            )
-        )
+    lines = [formatEvent(event) for event in syncstate.readEvents(limit)]
     return lines or ["no events"]
+
+
+SEVERITY_STYLES = {
+    "error": "bold red",
+    "warn": "yellow",
+    "never": "dim",
+    "running": "green",
+    "ok": "",
+}
 
 
 class SyncTui(App):
     TITLE = "syncdata"
     CSS = """
     #summary { height: 1; padding: 0 1; background: $surface; }
-    #instruments { height: 1fr; }
     #disturbances { height: auto; max-height: 40%; padding: 0 1; }
+    #instruments { height: 1fr; }
     #dialogText { padding: 1 2; }
     #dialogButtons { height: auto; padding: 1 2; }
     #viewer { padding: 1 2; }
@@ -257,15 +292,15 @@ class SyncTui(App):
         ("s", "start", "Start sync"),
         ("l", "log", "Log"),
         ("e", "events", "Events"),
-        ("a", "ack", "Acknowledge"),
+        ("a", "ack", "Silence reminders"),
         ("m", "mute", "Mute"),
         ("q", "quit", "Quit"),
     ]
 
     def compose(self) -> ComposeResult:
         yield Static("", id="summary")
-        yield DataTable(id="instruments")
         yield Static("", id="disturbances", markup=False)
+        yield DataTable(id="instruments")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -284,18 +319,24 @@ class SyncTui(App):
                 "syncdata   cannot read state/: %s" % err
             )
             return
-        self.query_one("#summary", Static).update(view["summary"])
+        self.query_one("#summary", Static).update(
+            Text(view["summary"], style="bold red" if view["disturbances"] else "")
+        )
         self.query_one("#disturbances", Static).update(
-            "\n".join(view["disturbances"]) or "no disturbances"
+            Text("\n".join(view["disturbances"]), style="bold red")
+            if view["disturbances"]
+            else Text("no disturbances", style="green")
         )
         table = self.query_one("#instruments", DataTable)
         table.clear()
         for row in view["rows"]:
+            # problems come first (statusview sorts) and are coloured
+            style = SEVERITY_STYLES[row["severity"]]
             table.add_row(
                 row["instrument"],
-                row["status"],
+                Text(row["status"], style=style),
                 row["source"],
-                row["current"],
+                Text(row["current"], style=style),
                 row["dataAge"],
                 key=row["instrument"],
             )
@@ -332,7 +373,7 @@ class SyncTui(App):
     def action_ack(self) -> None:
         count = alerts.acknowledgeAll()
         self.notify(
-            "%i disturbance(s) acknowledged" % count if count else "nothing open"
+            "%i reminder(s) silenced" % count if count else "nothing open"
         )
         self.refreshData()
 

@@ -690,3 +690,115 @@ def testOverviewCountsAlertsOfTheLast24h(sandbox):
     syncstate.appendEvent("alert", "a@site", "test alert")
     text, configs, problems = alerts.overviewText(now=NOW)
     assert "Alarms last 24 h: 1" in text
+
+
+# ---------------------------------------------------- cron silent and pile-up
+
+
+def cronStatus(start, **overrides):
+    return status("ok", source="cron", start=start.isoformat(), **overrides)
+
+
+def armedState():
+    state = alerts.loadState()
+    state["dryRun"] = False
+    return state
+
+
+def testSilentCronOpensRemindsAndResolves(sandbox, posts):
+    configs = {"a@site": config()}
+    statuses = {"a@site": cronStatus(NOW)}
+    state = armedState()
+
+    alerts.checkCron(state, configs, statuses, later(hours=1))  # cron is fine
+    assert posts == []
+
+    alerts.checkCron(state, configs, statuses, later(hours=3))  # silent for 3 h
+    assert len(posts) == 1
+    assert "no cron run for 3 h" in posts[0]["text"]
+    assert posts[0]["channel"] == "testchannel"
+
+    alerts.checkCron(state, configs, statuses, later(hours=4))  # no repeat yet
+    assert len(posts) == 1
+    alerts.checkCron(state, configs, statuses, later(hours=28))  # 24 h reminder
+    assert len(posts) == 2
+
+    fresh = {"a@site": cronStatus(later(hours=29))}
+    alerts.checkCron(state, configs, fresh, later(hours=29, minutes=5))
+    assert len(posts) == 3
+    assert "cron runs again" in posts[2]["text"]
+    assert state["cron"]["open"] is False
+
+
+def testSilentCronAcknowledgedSendsNoReminder(sandbox, posts):
+    configs = {"a@site": config()}
+    statuses = {"a@site": cronStatus(NOW)}
+    state = armedState()
+    alerts.checkCron(state, configs, statuses, later(hours=3))
+    state["cron"]["acknowledged"] = True
+    alerts.checkCron(state, configs, statuses, later(hours=30))
+    assert len(posts) == 1
+
+
+def testNoCronStatusMeansNoCronAlarm(sandbox, posts):
+    # hand-started setups never have a cron status: nothing to compare with
+    state = armedState()
+    alerts.checkCron(
+        state, {"a@site": config()}, {"a@site": status("ok", source="hand")}, later(hours=9)
+    )
+    assert posts == []
+
+
+def testCronMaxAgeFromTheConfig(sandbox, posts, monkeypatch):
+    monkeypatch.setitem(syncdata.CONFIG, "cronMaxAge", 600)
+    state = armedState()
+    alerts.checkCron(
+        state, {"a@site": config()}, {"a@site": cronStatus(NOW)}, later(minutes=11)
+    )
+    assert len(posts) == 1
+
+
+def failingStatuses(count, result="rsync_failed"):
+    return {"i%i@site" % i: status(result) for i in range(count)}
+
+
+def testPileUpOfFailuresSendsOneSummary(sandbox, posts):
+    configs = {name: config() for name in failingStatuses(6)}
+    state = armedState()
+    alerts.checkBulk(state, configs, failingStatuses(4), NOW)  # below 5
+    assert posts == []
+
+    alerts.checkBulk(state, configs, failingStatuses(6), later(minutes=10))
+    assert len(posts) == 1
+    assert "6 instruments failing at once" in posts[0]["text"]
+    alerts.checkBulk(state, configs, failingStatuses(7), later(minutes=20))
+    assert len(posts) == 1  # one message per pile-up, not per run
+
+    alerts.checkBulk(state, configs, failingStatuses(1), later(hours=1))
+    assert len(posts) == 2
+    assert "failures are down to 1 instruments" in posts[1]["text"]
+
+
+def testPileUpThresholdAndSwitchOff(sandbox, posts, monkeypatch):
+    state = armedState()
+    monkeypatch.setitem(syncdata.CONFIG, "alertsBulkThreshold", 2)
+    assert alerts.bulkProblem(failingStatuses(2))[0] is True
+    monkeypatch.setitem(syncdata.CONFIG, "alertsBulkThreshold", 0)
+    assert alerts.bulkProblem(failingStatuses(20))[0] is False
+
+
+def testRunningInstrumentsDoNotCountForThePileUp(sandbox):
+    statuses = failingStatuses(6)
+    statuses["i0@site"]["running"] = True
+    statuses["i0@site"]["heartbeat"] = syncstate.utcNow().isoformat()
+    piledUp, text, names = alerts.bulkProblem(statuses)
+    assert "i0@site" not in names
+
+
+def testAcknowledgeAllCoversCronAndPileUp(sandbox):
+    state = alerts.loadState()
+    state["cron"] = {"open": True, "acknowledged": False}
+    state["bulk"] = {"open": True, "acknowledged": False}
+    alerts.saveState(state)
+    assert alerts.acknowledgeAll() == 2
+    assert alerts.loadState()["cron"]["acknowledged"] is True

@@ -719,3 +719,20 @@ def testStatusModeExitsOneOnDisturbance(instrument, writeInstruments, runMain):
     with pytest.raises(SystemExit) as exc:
         runMain("status")
     assert exc.value.code == 1
+
+
+def testStatusviewFlagsASilentCronAndAPileUp(sandbox):
+    import statusview
+
+    old = (syncstate.utcNow() - datetime.timedelta(hours=5)).isoformat()
+    for i in range(6):
+        syncstate.writeStatus(
+            "i%i@site" % i,
+            {"result": "rsync_failed", "running": False, "source": "cron",
+             "start": old, "finished": old, "heartbeat": old},
+        )
+    view = statusview.build(configs={})
+    assert "SILENT" in view["summary"]
+    assert any(line.startswith("cron: no cron run for 5 h") for line in view["disturbances"])
+    assert any("6 instruments failing at once" in line for line in view["disturbances"])
+    assert {row["severity"] for row in view["rows"]} == {"error"}
