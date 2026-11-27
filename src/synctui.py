@@ -3,9 +3,11 @@
 
 """Terminal GUI for syncdata. Reads only state/ — it never syncs itself.
 
-Run it on the server via ssh:
+Run it on the server via ssh (with the package installed):
 
-    python3 synctui.py
+    syncdata-tui
+    # or from the checkout without installing:
+    python3 src/synctui.py
 
 Requires textual; the cron paths never import this module. A click on an
 instrument opens a dialog with the status, the last error and start buttons;

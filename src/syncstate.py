@@ -41,7 +41,25 @@ ERROR_KINDS = (
     "remote_dir_missing",
 )
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+def findRoot():
+    """The directory holding config.json, instruments/ and state/.
+
+    The modules live in <checkout>/src with the src layout, so search upwards
+    from this file until config.json turns up. Falls back to the module
+    directory when there is no config.json at all.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    dir_ = here
+    while True:
+        if os.path.exists(os.path.join(dir_, "config.json")):
+            return dir_
+        parent = os.path.dirname(dir_)
+        if parent == dir_:
+            return here
+        dir_ = parent
+
+
+ROOT = findRoot()
 
 
 def utcNow():

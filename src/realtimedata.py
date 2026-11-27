@@ -38,14 +38,8 @@ def createSSHClient(server, port, user):
 # daysAgo = 3
 # monthsAgo=2
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
-try:
-    with open(os.path.join(ROOT, "config.json")) as f:
-        ROOT = json.load(f).get("root", ROOT)
-except FileNotFoundError:
-    pass
-
-# state/ lives next to the code, or wherever config.json points to
+# ROOT and state/ resolution are shared with syncdata.py
+ROOT = syncdata.ROOT
 syncstate.ROOT = ROOT
 
 

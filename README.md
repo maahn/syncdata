@@ -23,65 +23,67 @@ Install dependencies:
 pip install numpy requests filelock loguru paramiko scp
 ```
 
-Or install the package with all dependencies and short commands (editable, so
-`python3 syncdata.py ...` keeps working and `config.json` stays where it is):
+The importable code lives in `src/` (src layout per the Python packaging
+guide); `config.json`, `instruments/`, `state/` and `logs/` stay in the
+checkout root. The modules find the data directory by searching upwards for
+`config.json`.
+
+Install the package with all dependencies and short commands (editable):
 ```bash
 pip install -e .          # in the syncdata directory
-pip install -e .[gui]     # additionally pulls in textual for synctui.py
+pip install -e .[gui]     # additionally pulls in textual for the terminal GUI
 ```
 This provides the console scripts `syncdata`, `syncdata-tui`, `syncdata-alerts`
-and `syncdata-realtime`, each equivalent to `python3 <module>.py ...`. They
-resolve `config.json`, `instruments/` and `state/` next to the checkout, so the
-package must stay installed editable (or run from the checkout).
+and `syncdata-realtime`. They resolve `config.json`, `instruments/` and
+`state/` in the checkout, so the package must stay installed editable (or run
+via `python3 src/<module>.py`, which works the same way).
 
 ## Usage
 
 ```bash
 # Sync a specific instrument (syncs last 2 months)
-python syncdata.py <instrument_name>
-# ... or via the installed console script
 syncdata <instrument_name>
 
 # Sync a specific instrument - choose the range
-python syncdata.py <instrument_name> --days 3
-python syncdata.py <instrument_name> --months 2
+syncdata <instrument_name> --days 3
+syncdata <instrument_name> --months 2
 
 # Sync all instruments - last 2 months (daily mode)
-python syncdata.py daily
+syncdata daily
 
 # Sync all instruments - last 3 days (hourly mode)
-python syncdata.py hourly
+syncdata hourly
 
 # Cron mode - syncs based on hour-specific schedules defined in config
-python syncdata.py cron
+syncdata cron
 
 # Print the current state without the GUI (exit 0 ok, 1 disturbance, 2 no data)
-python syncdata.py status
+syncdata status
 
 # Terminal GUI (reads only state/, never syncs itself)
-python synctui.py
+syncdata-tui
 
 # Endpoint alerts - evaluate once (called from cron or after sync runs)
-python alerts.py
+syncdata-alerts
 
 # Check and report problems to Mattermost (only sends when something is wrong)
-python alerts.py --overview
+syncdata-alerts --overview
 
 # Simulate the alerts on recorded history logs
-python alerts.py --replay logs/
+syncdata-alerts --replay logs/
 
 # List available instruments
-python syncdata.py
+syncdata
 ```
 
 ### Examples
 
 ```bash
 # Sync one instrument
-python syncdata.py visss1_follower_data@icn
+syncdata visss1_follower_data@icn
 
 # Run in cron mode (typically called from crontab)
-python syncdata.py cron
+syncdata cron
 ```
 
 ## Configuration
@@ -223,7 +225,7 @@ Every sync and realtime fetch writes its status to `state/<instrument>.json`, an
 
 ## Terminal GUI (synctui.py)
 
-Run it on the server via ssh (`pip install textual` first). It reads only `state/` every 1.5 s and never syncs itself:
+Run it on the server via ssh (`pip install -e .[gui]` first, then `syncdata-tui`). It reads only `state/` every 1.5 s and never syncs itself:
 
 ```
 syncdata   läuft: 2   Störungen: 1   letzter Cron: 13:04 (11 min)
@@ -250,7 +252,7 @@ cp config.json.example config.json
 | `mattermostWebhookUrl` | Mattermost incoming webhook for failure notifications (empty/missing disables them) |
 | `smtpServer`, `smtpPort` | SMTP server for e-mail notifications (default: `localhost`, `25`) |
 | `senderEmail`, `smtpPassword` | Sender address and optional SMTP password |
-| `root` | Base directory containing `instruments/` and `logs/` (default: directory of the script) |
+| `root` | Base directory containing `instruments/` and `logs/` (default: found by searching upwards from the modules for `config.json`) |
 | `alertsDryRun` | `true` (default): alerts.py only logs what it would send and the per-run messages stay active. `false`: arm the endpoint alerts |
 | `overviewChannel` | Mattermost channel for the problem report (`alerts.py --overview`, only sends when something is wrong); falls back to the first instrument channel |
 
@@ -258,32 +260,37 @@ All keys are optional; the file itself is optional.
 
 ## Crontab Setup
 
+After `pip install -e .` the console scripts replace the old `python3 <module>.py` calls. Use the full path to the script if it is not on cron's PATH (e.g. `~/.local/bin/syncdata` for a user install):
+
 Example crontab entry to run the data sync every hour:
 ```cron
-0 * * * * /usr/bin/python3 /path/to/syncdata/syncdata.py cron >> /path/to/syncdata/syncdata.py.log 2>&1
+0 * * * * /path/to/syncdata cron >> /path/to/syncdata/logs/syncdata.log 2>&1
 ```
 
 Example crontab entry to fetch real-time data every 10 minutes (at minutes 1, 11, 21, ...):
 ```cron
-1-59/10 * * * * /path/to/python3 /path/to/syncdata/realtimedata.py > /path/to/syncdata/realtimedata.py.log 2>&1
+1-59/10 * * * * /path/to/syncdata-realtime > /path/to/syncdata/logs/realtimedata.log 2>&1
 ```
 
 Recommended extra entries for the alerts (the time-based alarms also run when nothing syncs) and the daily problem check:
 ```cron
-0,30 * * * * /usr/bin/python3 /path/to/syncdata/alerts.py >> /path/to/syncdata/logs/alerts.log 2>&1
-0 7 * * * /usr/bin/python3 /path/to/syncdata/alerts.py --overview >> /path/to/syncdata/logs/alerts.log 2>&1
+0,30 * * * * /path/to/syncdata-alerts >> /path/to/syncdata/logs/alerts.log 2>&1
+0 7 * * * /path/to/syncdata-alerts --overview >> /path/to/syncdata/logs/alerts.log 2>&1
 ```
 
 ## Directory Structure
 
 ```
 syncdata/
-├── syncdata.py           # Main synchronization script
-├── syncstate.py          # Run status and events under state/
-├── alerts.py             # Endpoint alerts, replay, problem report
-├── statusview.py         # Shared view data for the GUI and `syncdata.py status`
-├── synctui.py            # Terminal GUI (textual)
-├── realtimedata.py       # Real-time data handling (separate tool)
+├── src/                  # Importable code (src layout)
+│   ├── syncdata.py       # Main synchronization engine
+│   ├── syncstate.py      # Run status and events under state/
+│   ├── alerts.py         # Endpoint alerts, replay, problem report
+│   ├── statusview.py     # Shared view data for the GUI and `syncdata status`
+│   ├── synctui.py        # Terminal GUI (textual)
+│   └── realtimedata.py   # Real-time data handling (separate tool)
+├── tests/                # pytest suite (ssh/rsync/Mattermost replaced by fakes)
+├── pyproject.toml        # Package metadata, console scripts, dependencies
 ├── config.json.example   # Template for global settings (copy to config.json)
 ├── instruments/          # Instrument configuration files (git-ignored)
 │   ├── template@site.json.example   # Template to copy

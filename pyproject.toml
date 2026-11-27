@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "syncdata"
 version = "1.0.0"
 description = "Synchronise instrument data over ssh/rsync, with a status GUI and Mattermost alerts"
 readme = "README.md"
-license = { text = "GPL-3.0" }
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.8"
 authors = [{ name = "M. Maahn" }]
 dependencies = [
@@ -22,6 +23,9 @@ dependencies = [
 [project.optional-dependencies]
 gui = ["textual"]
 
+[project.urls]
+Repository = "https://github.com/maahn/syncdata"
+
 [project.scripts]
 syncdata = "syncdata:main"
 syncdata-tui = "synctui:main"
@@ -29,5 +33,8 @@ syncdata-alerts = "alerts:main"
 syncdata-realtime = "realtimedata:main"
 
 [tool.setuptools]
-# Flat layout: the modules stay where python3 syncdata.py works unchanged.
+# src layout: the importable code lives in src/, the data (config.json,
+# instruments/, state/) stays in the checkout root. findRoot() in syncstate.py
+# searches upwards from the modules until config.json turns up.
+package-dir = { "" = "src" }
 py-modules = ["syncdata", "syncstate", "statusview", "synctui", "alerts", "realtimedata"]

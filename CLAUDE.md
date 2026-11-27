@@ -93,42 +93,44 @@ File naming convention: `<instrument_name>@<site_code>.json` (e.g., `visss1_lead
 
 ## Common Commands
 
+With the package installed (`pip install -e .`), the console scripts replace the old `python3 src/<module>.py` calls:
+
 ```bash
 # Sync specific instrument (last 2 months)
-python syncdata.py visss1_follower_data@icn
+syncdata visss1_follower_data@icn
 
 # Sync specific instrument - last 3 days or last 2 months
-python syncdata.py visss1_follower_data@icn --days 3
-python syncdata.py visss1_follower_data@icn --months 2
+syncdata visss1_follower_data@icn --days 3
+syncdata visss1_follower_data@icn --months 2
 
 # Sync all instruments - last 2 months
-python syncdata.py daily
+syncdata daily
 
 # Sync all instruments - last 3 days
-python syncdata.py hourly
+syncdata hourly
 
 # Cron mode - hour-based scheduling
-python syncdata.py cron
+syncdata cron
 
 # Print the current state (exit 0 ok, 1 disturbance, 2 no data)
-python syncdata.py status
+syncdata status
 
 # Terminal GUI
-python synctui.py
+syncdata-tui
 
 # Endpoint alerts (evaluate once), problem report, replay on old logs
-python alerts.py
-python alerts.py --overview
-python alerts.py --replay logs/
+syncdata-alerts
+syncdata-alerts --overview
+syncdata-alerts --replay logs/
 
 # Fetch real-time status from all instruments
-python realtimedata.py
+syncdata-realtime
 
 # Fetch real-time status from specific instrument
-python realtimedata.py visss1_leader_data@icn
+syncdata-realtime visss1_leader_data@icn
 
 # List available instruments
-python syncdata.py
+syncdata
 ```
 
 ## Dependencies
@@ -137,11 +139,13 @@ python syncdata.py
 pip install numpy requests filelock loguru paramiko scp textual
 ```
 
-Or install the package: `pip install -e .` (add `.[gui]` for textual). The flat
-layout keeps `python3 syncdata.py ...` working; `pyproject.toml` defines the
-console scripts `syncdata`, `syncdata-tui`, `syncdata-alerts` and
-`syncdata-realtime`. Keep it editable: `ROOT` (config.json, instruments/,
-state/) resolves next to the checkout, so a site-packages install would break it.
+Or install the package: `pip install -e .` (add `.[gui]` for textual). The src
+layout puts the importable code in `src/`; `pyproject.toml` defines the console
+scripts `syncdata`, `syncdata-tui`, `syncdata-alerts` and `syncdata-realtime`.
+Keep it editable: `findRoot()` in syncstate.py searches upwards from the
+modules until `config.json` turns up (data stays in the checkout root), so a
+site-packages install would break it. `tests/conftest.py` inserts `src/` into
+`sys.path`, so the tests run from the checkout without an install.
 
 ## Testing Approach
 

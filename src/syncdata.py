@@ -31,13 +31,12 @@ mattermostTimeout = 10  # seconds
 daysAgo = 3
 monthsAgo = 2
 RSYNC_BIN = "/usr/bin/rsync"
-LOCK_DIR = os.path.dirname(os.path.realpath(__file__))
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = syncstate.findRoot()
 
 
 def load_config():
-    """Load optional settings from config.json in the script directory."""
+    """Load optional settings from config.json in the data directory."""
     try:
         with open(os.path.join(ROOT, "config.json")) as f:
             return json.load(f)
@@ -54,6 +53,9 @@ password = CONFIG.get("smtpPassword")
 
 # state/ lives next to the code, or wherever config.json points to
 syncstate.ROOT = ROOT
+
+# lock files live next to config.json/state/ too
+LOCK_DIR = ROOT
 
 
 def alertsArmed():
