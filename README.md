@@ -10,7 +10,6 @@ This tool synchronizes data from various VISSS (Video In Situ Snowfall Sensor) i
 
 - Python 3.6+
 - Required packages:
-  - `numpy`
   - `requests`
   - `filelock`
   - `loguru`
@@ -20,7 +19,7 @@ This tool synchronizes data from various VISSS (Video In Situ Snowfall Sensor) i
 
 Install dependencies:
 ```bash
-pip install numpy requests filelock loguru paramiko scp
+pip install requests filelock loguru paramiko scp
 ```
 
 The importable code lives in `src/` (src layout per the Python packaging

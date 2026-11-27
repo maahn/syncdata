@@ -17,7 +17,6 @@ dependencies = [
     "loguru",
     "paramiko",
     "scp",
-    "numpy",
 ]
 
 [project.optional-dependencies]

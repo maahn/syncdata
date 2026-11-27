@@ -18,7 +18,6 @@ import time
 # from dateutil.relativedelta import relativedelta
 from copy import deepcopy
 
-import numpy as np
 import requests
 from filelock import FileLock, Timeout
 from loguru import logger
@@ -728,7 +727,7 @@ def main():
         print("  (0 ok, 1 disturbance open, 2 no status data)")
         print("the terminal GUI lives in synctui.py")
         print("instruments: ")
-        for key in np.sort(list(instrumentDict.keys())):
+        for key in sorted(instrumentDict.keys()):
             print(key)
         sys.exit()
 

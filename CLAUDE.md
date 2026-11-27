@@ -136,7 +136,7 @@ syncdata
 ## Dependencies
 
 ```bash
-pip install numpy requests filelock loguru paramiko scp textual
+pip install requests filelock loguru paramiko scp textual
 ```
 
 Or install the package: `pip install -e .` (add `.[gui]` for textual). The src
