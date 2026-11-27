@@ -293,6 +293,23 @@ def testBackButtonsCloseTheScreens(sandbox):
     run(scenario)
 
 
+def testClosingTwiceDoesNotPopTheBaseScreen(sandbox):
+    syncstate.writeStatus("inst@site", status())
+
+    async def scenario(app, pilot):
+        await pilot.press("l")
+        await pilot.pause()
+        screen = app.screen
+        assert isinstance(screen, synctui.ViewerScreen)
+        # a double click or a queued event closes twice: no ScreenStackError
+        screen.close()
+        screen.close()
+        await pilot.pause()
+        assert not isinstance(app.screen, synctui.ViewerScreen)
+
+    run(scenario)
+
+
 def testDialogShowsTheCurrentFile(sandbox):
     syncstate.writeStatus(
         "inst@site",

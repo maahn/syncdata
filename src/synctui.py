@@ -92,7 +92,21 @@ def stopSync(raw, kill=None):
     return "stopping the sync"
 
 
-class StartDialog(ModalScreen):
+class CloseOnce:
+    """Mixin for modal screens: a second close (double click, a queued
+    event, Esc right after Back) must not pop the base screen — that raises
+    ScreenStackError."""
+
+    _closeDone = False  # not _closed: textual uses that name itself
+
+    def close(self, result=None):
+        if self._closeDone:
+            return
+        self._closeDone = True
+        self.dismiss(result)
+
+
+class StartDialog(CloseOnce, ModalScreen):
     """Status of one instrument, last error and start buttons."""
 
     BINDINGS = [("escape", "cancel", "Cancel")]
@@ -119,7 +133,7 @@ class StartDialog(ModalScreen):
                 "Result:   %s" % (raw.get("result") or "-"),
             ]
             if raw.get("error"):
-                lines += ["", "Last error:", raw["error"].split("\n")[0][:200]]
+                lines += ["", "Last error:"] + raw["error"].split("\n")[:6]
         else:
             # no status file yet: explain instead of showing "-" everywhere
             lines += [
@@ -144,12 +158,15 @@ class StartDialog(ModalScreen):
                 )
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if self._closeDone:  # a double click must not start a second sync
+            return
         if event.button.id == "back":
-            self.dismiss(None)
+            self.close()
             return
         if event.button.id == "cancel":
             # a running sync is stopped; otherwise Cancel just closes
-            self.dismiss(
+            self.close(
                 stopSync(syncstate.readStatus(self.instrument) or {})
                 if statusview.isRunning(syncstate.readStatus(self.instrument))
                 else None
@@ -158,17 +175,17 @@ class StartDialog(ModalScreen):
         # re-check: the status may have changed since the dialog opened
         if statusview.isRunning(syncstate.readStatus(self.instrument)):
             self.app.notify("%s is already running" % self.instrument, severity="warning")
-            self.dismiss(None)
+            self.close()
             return
         args = ["--days", "3"] if event.button.id == "startDays" else ["--months", "2"]
         process = startSync(self.instrument, args)
-        self.dismiss("started (PID %i)" % process.pid)
+        self.close("started (PID %i)" % process.pid)
 
     def action_cancel(self) -> None:
-        self.dismiss(None)
+        self.close()
 
 
-class ViewerScreen(ModalScreen):
+class ViewerScreen(CloseOnce, ModalScreen):
     """A scrollable text viewer (log or events)."""
 
     BINDINGS = [("escape", "cancel", "Back"), ("q", "cancel", "Back")]
@@ -184,10 +201,11 @@ class ViewerScreen(ModalScreen):
         yield Button("Back", id="back")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(None)
+        event.stop()
+        self.close()
 
     def action_cancel(self) -> None:
-        self.dismiss(None)
+        self.close()
 
 
 def historyTail(root=None, limit=200):

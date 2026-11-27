@@ -290,6 +290,23 @@ def _runResult(transferredBytes, syncErrors):
     return "partial" if transferredBytes > 0 else "rsync_failed"
 
 
+def errorSummary(syncErrors, maxLines=4):
+    """The reason of a failed or partial run, for the status file and the GUI.
+
+    The rsync messages come first ("rsync: ... failed", "rsync error: ... (code
+    23)"), the exit-code line of sync() last; duplicates are dropped.
+    """
+    lines = []
+    for error, output in syncErrors:
+        for line in (output or "").splitlines():
+            line = line.strip()
+            if line.startswith(("rsync:", "rsync error", "ssh:")):
+                lines.append(line[:200])
+        lines.append(str(error).strip()[:200])
+    unique = list(dict.fromkeys(line for line in lines if line))
+    return "\n".join(unique[:maxLines]) or None
+
+
 def _notify(kwargs, body):
     """Per-run Mattermost message, replaced by endpoint alerts once armed."""
     if alertsArmed():
@@ -371,8 +388,14 @@ def _runSync(hostPaths, **kwargs):
                     bytes=transferredBytes, result="cancelled", error="cancelled"
                 )
                 raise
+            result = _runResult(transferredBytes, syncErrors)
             tracker.finish(
-                bytes=transferredBytes, result=_runResult(transferredBytes, syncErrors)
+                bytes=transferredBytes,
+                result=result,
+                # remote_dir_missing is no error; ok/no_new_data have none
+                error=errorSummary(syncErrors)
+                if result in ("rsync_failed", "partial")
+                else None,
             )
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as err:
         print("connection error.")

@@ -73,6 +73,7 @@ def currentLabel(status, now=None):
     """The CURRENT / LAST column: what runs, or what happened last."""
     if not status:
         return "never ran"
+    now = now or syncstate.utcNow()
     if isRunning(status, now):
         path = status.get("currentPath") or ""
         parts = [part for part in os.path.normpath(path).split("/") if part]
@@ -89,7 +90,9 @@ def currentLabel(status, now=None):
         return "-"
     age = humanDuration((now - finishedAt).total_seconds())
     if status.get("result") in ("connection", "rsync_failed", "partial"):
-        return "for %s" % age
+        # the reason right in the table, the dialog shows all of it
+        reason = (status.get("error") or "").strip().split("\n")[0][:70]
+        return "for %s  %s" % (age, reason) if reason else "for %s" % age
     return "%s ago" % age
 
 

@@ -234,6 +234,24 @@ def testSigtermCancelsTheRunAndRecordsIt(
     assert signal.getsignal(signal.SIGTERM) == before
 
 
+def testFailedRsyncRunStoresTheReasonInTheStatus(anySync, instrument, monkeypatch):
+    import statusview
+    import syncstate
+
+    monkeypatch.setenv("FAKE_RSYNC_EXIT", "23")
+    monkeypatch.setenv(
+        "FAKE_RSYNC_ERROR", "rsync error: some files/attrs were not transferred (code 23)"
+    )
+    anySync(**instrument)
+    status = syncstate.readStatus("testinst@site")
+    assert status["result"] == "partial"
+    # the rsync message first, then the exit code line
+    assert status["error"].startswith("rsync error: some files/attrs")
+    assert "rsync exit code 23" in status["error"]
+    # and the table shows the reason, not only "partial"
+    assert "rsync error: some files" in statusview.currentLabel(status)
+
+
 def testProgressIsWrittenIntoTheStatus(anySync, instrument, tmp_path, monkeypatch):
     import syncstate
 
