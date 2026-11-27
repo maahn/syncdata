@@ -40,9 +40,10 @@ This is an automated rsync-based synchronization tool for scientific instrument 
 
 5. **synctui.py** - Terminal GUI (textual)
    - Reads only `state/` every 1.5 s, never syncs and never locks
-   - A click on an instrument opens a dialog (status, current file, Back/Cancel and start buttons; on a running instrument Cancel sends SIGTERM to the run, which kills rsync and writes the result `cancelled`; only on the host that runs it); started syncs run detached (`start_new_session=True`)
-   - Key bindings: s start, l log, e events, a silence reminders (acknowledge), m mute, q quit
-   - Disturbances sit above the table; the instrument dialog shows the whole error, the instrument's recent events and the log of GUI-started syncs
+   - List on top, detail pane below that follows the cursor and refreshes every 1.5 s (status, current file, whole error, the instrument's recent events, log of GUI-started syncs); the log and events viewers are modal with a Back button
+   - Key bindings: s sync 3 days, S sync 2 months, x stop (SIGTERM to the run, which kills rsync and writes the result `cancelled`; only on the host that runs it), l log, e events, a silence reminders (acknowledge), m mute, q quit; started syncs run detached (`start_new_session=True`)
+   - state/ is read in worker threads (NFS) and not while a viewer is open; the cursor stays on the same instrument when rows are re-sorted
+   - Disturbances sit above the table
 
 6. **realtimedata.py** - Real-time status fetcher
    - Runs standalone (`syncdata-realtime`, own 10-min cron) or via `syncdata realtime [instrument]`
@@ -76,7 +77,7 @@ File naming convention: `<instrument_name>@<site_code>.json` (e.g., `visss1_lead
 **Rsync command structure** (in `sync()`):
 - Uses `/usr/bin/rsync -rlt --modify-window=2 --chmod=... --chown=:... --stats --timeout=45`
 - `--info=progress2` is added when the local rsync supports it (>= 3.1.0, version-checked once); the percent is throttled into the run status (at most one write every 5 s)
-- No `-v`: the file lists made up about half of the history logs (4.76 M lines in 59 days). Instead `--info=name1 --out-format='FILE %n'` marks the file names; `execute_stdout` keeps those lines out of the log and the status gets `currentFile` (throttled with the percent, reset when the folder is done), shown in the GUI table and dialog
+- No `-v`: the file lists made up about half of the history logs (4.76 M lines in 59 days). Instead `--info=name1 --out-format='FILE %n'` marks the file names; `execute_stdout` keeps those lines out of the log and the status gets `currentFile` (throttled with the percent, reset when the folder is done), shown in the GUI table and detail pane
 - SSH connection test performed before sync to validate multiplexing
 - Empty directories are removed after sync
 

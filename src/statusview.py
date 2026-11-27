@@ -111,7 +111,7 @@ def currentLabel(status, now=None):
         return "-"
     age = humanDuration((now - finishedAt).total_seconds())
     if status.get("result") in ("connection", "rsync_failed", "partial"):
-        # the reason right in the table, the dialog shows all of it
+        # the reason right in the table, the detail pane shows all of it
         reason = (status.get("error") or "").strip().split("\n")[0][:70]
         return "for %s  %s" % (age, reason) if reason else "for %s" % age
     return "%s ago" % age

@@ -237,10 +237,25 @@ pile-up: 6 instruments failing at once: visss1_.., visss2_.., ...
 INSTRUMENT            STATUS       SOURCE  CURRENT / LAST                    DATA AGE
 visss3_leader_data    conn. error  cron    for 14 h  Connection refused      14 h
 visss2_leader_data    running      cron    2026/11/05  142 MB  f_0042.jpg    3 min
-[s] Start sync  [l] Log  [e] Events  [a] Silence reminders  [m] Mute  [q] Quit
+─ visss3_leader_data ───────────────────────────────────────
+Status:   conn. error    Result: connection
+Last error: Connection refused
+Recent events: ...
+[s] Sync 3 days [S] 2 months [x] Stop [l] Log [e] Events [a] Silence [m] Mute [q] Quit
 ```
 
-Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. All times are shown in the local time zone of the machine. A click on an instrument opens a dialog with the status, the file currently being transferred, the last error, start buttons, a Back button and, for a running sync, a "Cancel sync" button that stops it (result "cancelled", only on the host the sync runs on) ("last 3 days" / "last 2 months"). Syncs started from the GUI run detached and survive closing the GUI; the output goes to `logs/hand_<instrument>.log`.
+Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. The detail pane below the list follows the cursor and updates every 1.5 s: status, current file, the whole last error, the instrument's recent events and the log of syncs started from the GUI. All times are shown in the local time zone of the machine.
+
+| Key | Action |
+|-----|--------|
+| `s` / `S` | Sync the selected instrument: last 3 days / last 2 months |
+| `x` | Stop its running sync (result `cancelled`, only on the host the sync runs on) |
+| `l` / `e` | Full history log / events (Back button or Esc closes) |
+| `a` | Silence the reminders of all open disturbances |
+| `m` | Mute messages for 12 h |
+| `q` | Quit |
+
+Syncs started from the GUI run detached and survive closing the GUI; the output goes to `logs/hand_<instrument>.log`.
 
 ## Global Configuration
 

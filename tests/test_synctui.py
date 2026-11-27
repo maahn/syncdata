@@ -114,110 +114,19 @@ def testAppShowsDisturbances(sandbox):
     run(scenario)
 
 
-# ------------------------------------------------------------- start dialog
+# ------------------------------------------------------------- detail pane
 
 
-def testClickOnRowOpensTheStartDialog(sandbox):
-    syncstate.writeStatus("inst@site", status())
-
-    async def scenario(app, pilot):
-        # first data row: header is row 0 of the table region
-        await pilot.click("#instruments", offset=(10, 1))
-        dialog = app.screen
-        assert isinstance(dialog, synctui.StartDialog)
-        text = str(dialog.query_one("#dialogText").content)
-        assert "inst@site" in text
-        await pilot.press("escape")
-        assert not isinstance(app.screen, synctui.StartDialog)
-
-    run(scenario)
 
 
-def testDialogExplainsNeverRunInstruments(sandbox):
-    # no status file: the dialog explains instead of showing "-" everywhere
-    directory = sandbox / "instruments"
-    directory.mkdir(exist_ok=True)
-    (directory / "inst@site.json").write_text('{"instrument": "inst@site"}')
-
-    async def scenario(app, pilot):
-        await pilot.click("#instruments", offset=(10, 1))
-        dialog = app.screen
-        assert isinstance(dialog, synctui.StartDialog)
-        text = str(dialog.query_one("#dialogText").content)
-        assert "never ran" in text
-        assert "No sync has run" in text
-        assert "Source:" not in text  # no "-"-noise without a status
-        # starting is still possible
-        assert dialog.query_one("#startDays").disabled is False
-
-    run(scenario)
 
 
-def testStartButtonsSpawnTheRightArguments(sandbox, monkeypatch):
-    syncstate.writeStatus("inst@site", status())
-    processes = startedProcesses(monkeypatch)
-
-    async def scenario(app, pilot):
-        await pilot.click("#instruments", offset=(10, 1))
-        await pilot.click("#startDays")
-        await pilot.pause()
-        assert len(processes) == 1
-        args = processes[0]
-        assert args[-3:] == ["inst@site", "--days", "3"]
-
-        await pilot.click("#instruments", offset=(10, 1))
-        await pilot.click("#startMonths")
-        await pilot.pause()
-        assert processes[1][-3:] == ["inst@site", "--months", "2"]
-
-    run(scenario)
 
 
-def testStartWritesIntoTheHandLog(sandbox, monkeypatch):
-    syncstate.writeStatus("inst@site", status())
-    startedProcesses(monkeypatch)
-
-    async def scenario(app, pilot):
-        await pilot.click("#instruments", offset=(10, 1))
-        await pilot.click("#startDays")
-        await pilot.pause()
-        log = sandbox / "logs" / "hand_inst@site.log"
-        assert log.exists()
-        assert "syncdata.py inst@site --days 3" in log.read_text()
-
-    run(scenario)
 
 
-def testRunningInstrumentDisablesTheButtons(sandbox):
-    syncstate.writeStatus("inst@site", status(running=True, result="running"))
-
-    async def scenario(app, pilot):
-        await pilot.click("#instruments", offset=(10, 1))
-        dialog = app.screen
-        assert isinstance(dialog, synctui.StartDialog)
-        assert dialog.query_one("#startDays").disabled is True
-        assert dialog.query_one("#startMonths").disabled is True
-        text = str(dialog.query_one("#dialogText").content)
-        assert "Already running" in text
-
-    run(scenario)
 
 
-def testStartIsRefusedWhenTheStatusChanged(sandbox, monkeypatch):
-    # the dialog opened while the instrument was idle; it is running now
-    syncstate.writeStatus("inst@site", status())
-    processes = startedProcesses(monkeypatch)
-
-    async def scenario(app, pilot):
-        dialog = synctui.StartDialog("inst@site", status(), running=False)
-        app.push_screen(dialog)
-        await pilot.pause()
-        syncstate.writeStatus("inst@site", status(running=True, result="running"))
-        await pilot.click("#startDays")
-        await pilot.pause()
-        assert processes == []
-
-    run(scenario)
 
 
 # ------------------------------------------------------------- key bindings
@@ -278,20 +187,10 @@ def testLogAndEventViewersOpen(sandbox):
     run(scenario)
 
 
-def testBackButtonsCloseTheScreens(sandbox):
+def testBackButtonClosesTheLogViewer(sandbox):
     syncstate.writeStatus("inst@site", status())
 
     async def scenario(app, pilot):
-        # the status dialog: Back sits next to Cancel
-        await pilot.click("#instruments", offset=(10, 1))
-        assert isinstance(app.screen, synctui.StartDialog)
-        assert app.screen.query_one("#back")
-        assert app.screen.query_one("#cancel")
-        await pilot.click("#back")
-        await pilot.pause()
-        assert not isinstance(app.screen, synctui.StartDialog)
-
-        # the log viewer
         await pilot.press("l")
         await pilot.pause()
         assert isinstance(app.screen, synctui.ViewerScreen)
@@ -329,51 +228,8 @@ def testDisturbancesSitAboveTheTable(sandbox):
     run(scenario)
 
 
-def testDialogShowsEventsAndTheHandLog(sandbox):
-    syncstate.writeStatus("inst@site", status(result="partial", error="rsync: a\nrsync error: b"))
-    syncstate.appendEvent("sync_done", "inst@site", "partial, 12 bytes")
-    syncstate.appendEvent("sync_done", "other@site", "ok, 1 bytes")
-    logDir = sandbox / "logs"
-    logDir.mkdir(exist_ok=True)
-    (logDir / "hand_inst@site.log").write_text("### START x\nsomething happened\n")
-
-    async def scenario(app, pilot):
-        await pilot.click("#instruments", offset=(10, 1))
-        text = str(app.screen.query_one("#dialogText").content)
-        assert "rsync error: b" in text  # the whole error, not the first line
-        assert "Recent events:" in text and "partial, 12 bytes" in text
-        assert "ok, 1 bytes" not in text  # only this instrument's events
-        assert "something happened" in text
-
-    run(scenario)
 
 
-def testTimesAreLocalAndWithoutFractions(sandbox, monkeypatch):
-    import time
-
-    monkeypatch.setenv("TZ", "Europe/Berlin")
-    time.tzset()
-    try:
-        syncstate.writeStatus(
-            "inst@site",
-            status(start="2026-11-27T10:00:00.123456+00:00", finished="2026-11-27T10:05:09.999999+00:00"),
-        )
-        syncstate.appendEvent("sync_done", "inst@site", "ok")
-
-        async def scenario(app, pilot):
-            await pilot.click("#instruments", offset=(10, 1))
-            text = str(app.screen.query_one("#dialogText").content)
-            assert "Start:    2026-11-27 11:00:00" in text  # CET, not UTC
-            assert "Finished: 2026-11-27 11:05:09" in text
-            assert ".123" not in text and "+00:00" not in text
-
-        run(scenario)
-        assert syncstate.localTime("2026-07-01T10:00:00+00:00") == "2026-07-01 12:00:00"  # CEST
-        assert syncstate.localTime(None) == "-"
-        assert syncstate.localTime("2026-11-27T10:00:00") == "2026-11-27 11:00:00"  # naive = UTC
-    finally:
-        monkeypatch.undo()
-        time.tzset()
 
 
 def testTailLinesReadsFromTheEnd(tmp_path):
@@ -441,61 +297,10 @@ def testClosingTwiceDoesNotPopTheBaseScreen(sandbox):
     run(scenario)
 
 
-def testDialogShowsTheCurrentFile(sandbox):
-    syncstate.writeStatus(
-        "inst@site",
-        status(running=True, result="running", currentFile="2026/11/05/f_0001.jpg"),
-    )
-
-    async def scenario(app, pilot):
-        await pilot.click("#instruments", offset=(10, 1))
-        text = str(app.screen.query_one("#dialogText").content)
-        assert "File:     2026/11/05/f_0001.jpg" in text
-        table = app.query_one("#instruments")
-        assert "f_0001.jpg" in table.get_row_at(0)[3]
-
-    run(scenario)
 
 
-def runningStatus(**overrides):
-    return status(
-        running=True,
-        result="running",
-        hostname=socket.gethostname(),
-        pid=4242,
-        **overrides
-    )
 
 
-def testCancelStopsARunningSync(sandbox, monkeypatch):
-    syncstate.writeStatus("inst@site", runningStatus())
-    killed = []
-    monkeypatch.setattr(synctui.os, "kill", lambda pid, sig: killed.append((pid, sig)))
-
-    async def scenario(app, pilot):
-        await pilot.click("#instruments", offset=(10, 1))
-        assert str(app.screen.query_one("#cancel").label) == "Cancel sync"
-        await pilot.click("#cancel")
-        await pilot.pause()
-        assert not isinstance(app.screen, synctui.StartDialog)
-
-    run(scenario)
-    assert killed == [(4242, signal.SIGTERM)]
-
-
-def testCancelOnAFinishedInstrumentOnlyCloses(sandbox, monkeypatch):
-    syncstate.writeStatus("inst@site", status(result="partial"))
-    killed = []
-    monkeypatch.setattr(synctui.os, "kill", lambda pid, sig: killed.append(pid))
-
-    async def scenario(app, pilot):
-        await pilot.click("#instruments", offset=(10, 1))
-        await pilot.click("#cancel")
-        await pilot.pause()
-        assert not isinstance(app.screen, synctui.StartDialog)
-
-    run(scenario)
-    assert killed == []
 
 
 def testStopSyncMessages():
@@ -547,3 +352,171 @@ def testStartSyncRunsDetached(sandbox, monkeypatch):
     assert os.path.isfile(calls["args"][-4])  # the script exists (src layout)
     log = (sandbox / "logs" / "hand_inst@site.log").read_text()
     assert "### START" in log
+
+
+# ------------------------------------------------------------- detail pane
+
+
+def detail(app):
+    return str(app.query_one("#detailText").content)
+
+
+def testDetailPaneSitsBelowTheListAndFollowsTheCursor(sandbox):
+    syncstate.writeStatus("a@site", status(result="rsync_failed", error="rsync: boom"))
+    syncstate.writeStatus("b@site", status(source="hand"))
+
+    async def scenario(app, pilot):
+        assert app.query_one("#instruments").region.y < app.query_one("#detail").region.y
+        assert "a@site" in detail(app) and "rsync: boom" in detail(app)
+        await pilot.press("down")
+        await settle(app, pilot)
+        assert "b@site" in detail(app) and "rsync: boom" not in detail(app)
+
+    run(scenario)
+
+
+def testDetailPaneExplainsNeverRunInstruments(sandbox):
+    directory = sandbox / "instruments"
+    directory.mkdir(exist_ok=True)
+    (directory / "inst@site.json").write_text('{"instrument": "inst@site"}')
+
+    async def scenario(app, pilot):
+        text = detail(app)
+        assert "never ran" in text
+        assert "No sync has run" in text
+        assert "Source:" not in text  # no "-"-noise without a status
+
+    run(scenario)
+
+
+def testDetailPaneUpdatesLive(sandbox):
+    syncstate.writeStatus("inst@site", status(running=True, result="running", currentFile="a.jpg"))
+
+    async def scenario(app, pilot):
+        assert "a.jpg" in detail(app)
+        syncstate.writeStatus(
+            "inst@site", status(running=True, result="running", currentFile="b.jpg")
+        )
+        syncstate.appendEvent("sync_start", "inst@site", "cron day")
+        app.refreshDetail()  # what the 1.5 s timer does
+        await settle(app, pilot)
+        assert "b.jpg" in detail(app) and "a.jpg" not in detail(app)
+        assert "sync_start" in detail(app)
+
+    run(scenario)
+
+
+def testDetailPaneShowsEventsAndTheHandLogOfThisInstrumentOnly(sandbox):
+    syncstate.writeStatus("inst@site", status(result="partial", error="rsync: a\nrsync error: b"))
+    syncstate.appendEvent("sync_done", "inst@site", "partial, 12 bytes")
+    syncstate.appendEvent("sync_done", "other@site", "ok, 1 bytes")
+    logDir = sandbox / "logs"
+    logDir.mkdir(exist_ok=True)
+    (logDir / "hand_inst@site.log").write_text("### START x\nsomething happened\n")
+
+    async def scenario(app, pilot):
+        text = detail(app)
+        assert "rsync error: b" in text  # the whole error, not the first line
+        assert "Recent events:" in text and "partial, 12 bytes" in text
+        assert "ok, 1 bytes" not in text
+        assert "something happened" in text
+
+    run(scenario)
+
+
+def testTimesAreLocalAndWithoutFractions(sandbox, monkeypatch):
+    import time
+
+    monkeypatch.setenv("TZ", "Europe/Berlin")
+    time.tzset()
+    try:
+        syncstate.writeStatus(
+            "inst@site",
+            status(start="2026-11-27T10:00:00.123456+00:00", finished="2026-11-27T10:05:09.999999+00:00"),
+        )
+
+        async def scenario(app, pilot):
+            text = detail(app)
+            assert "Start:    2026-11-27 11:00:00" in text  # CET, not UTC
+            assert "Finished: 2026-11-27 11:05:09" in text
+            assert ".123" not in text and "+00:00" not in text
+
+        run(scenario)
+        assert syncstate.localTime("2026-07-01T10:00:00+00:00") == "2026-07-01 12:00:00"  # CEST
+        assert syncstate.localTime(None) == "-"
+        assert syncstate.localTime("2026-11-27T10:00:00") == "2026-11-27 11:00:00"  # naive = UTC
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def testStartKeysSpawnTheRightArguments(sandbox, monkeypatch):
+    syncstate.writeStatus("inst@site", status())
+    processes = startedProcesses(monkeypatch)
+
+    async def scenario(app, pilot):
+        await pilot.press("s")
+        await pilot.pause()
+        assert processes[0][-3:] == ["inst@site", "--days", "3"]
+        await pilot.press("S")
+        await pilot.pause()
+        assert processes[1][-3:] == ["inst@site", "--months", "2"]
+        log = sandbox / "logs" / "hand_inst@site.log"
+        assert "syncdata.py inst@site --days 3" in log.read_text()
+
+    run(scenario)
+
+
+def testStartIsRefusedWhileRunning(sandbox, monkeypatch):
+    syncstate.writeStatus("inst@site", status(running=True, result="running"))
+    processes = startedProcesses(monkeypatch)
+
+    async def scenario(app, pilot):
+        assert "Running" in detail(app)
+        await pilot.press("s")
+        await pilot.pause()
+        assert processes == []
+
+    run(scenario)
+
+
+def runningStatus(**overrides):
+    return status(running=True, result="running", hostname=socket.gethostname(), pid=4242, **overrides)
+
+
+def testStopKeyStopsARunningSync(sandbox, monkeypatch):
+    syncstate.writeStatus("inst@site", runningStatus())
+    killed = []
+    monkeypatch.setattr(synctui.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+
+    async def scenario(app, pilot):
+        await pilot.press("x")
+        await pilot.pause()
+
+    run(scenario)
+    assert killed == [(4242, signal.SIGTERM)]
+
+
+def testStopKeyDoesNothingWhenNotRunning(sandbox, monkeypatch):
+    syncstate.writeStatus("inst@site", status(result="partial"))
+    killed = []
+    monkeypatch.setattr(synctui.os, "kill", lambda pid, sig: killed.append(pid))
+
+    async def scenario(app, pilot):
+        await pilot.press("x")
+        await pilot.pause()
+
+    run(scenario)
+    assert killed == []
+
+
+def testKeysWithoutInstruments(sandbox, monkeypatch):
+    processes = startedProcesses(monkeypatch)
+
+    async def scenario(app, pilot):
+        for key in ("s", "S", "x"):
+            await pilot.press(key)
+        await pilot.pause()
+
+    run(scenario)  # a notice, no crash
+    assert processes == []

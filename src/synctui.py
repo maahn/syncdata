@@ -10,7 +10,7 @@ Opens with bare `syncdata` in an interactive terminal, or explicitly:
     python3 src/synctui.py
 
 Requires textual; the cron paths never import this module. A click on an
-instrument opens a dialog with the status, the last error and start buttons;
+instrument shows its status, the last error, events and logs in the pane below;
 a sync started from here runs detached and survives closing the GUI.
 """
 
@@ -23,7 +23,7 @@ import sys
 try:
     from rich.text import Text
     from textual.app import App, ComposeResult
-    from textual.containers import Horizontal, VerticalScroll
+    from textual.containers import VerticalScroll
     from textual.screen import ModalScreen
     from textual.widgets import Button, DataTable, Footer, Static
 except ImportError:
@@ -105,93 +105,6 @@ class CloseOnce:
             return
         self._closeDone = True
         self.dismiss(result)
-
-
-class StartDialog(CloseOnce, ModalScreen):
-    """Status of one instrument, last error and start buttons."""
-
-    BINDINGS = [("escape", "cancel", "Cancel")]
-
-    def __init__(self, instrument, raw, running):
-        self.instrument = instrument
-        self.raw = raw or {}
-        self.running = running
-        super().__init__()
-
-    def compose(self) -> ComposeResult:
-        raw = self.raw
-        lines = ["[b]%s[/b]" % self.instrument, ""]
-        if raw:
-            lines += [
-                "Status:   %s" % statusview.statusLabel(raw),
-                "Source:   %s" % (raw.get("source") or "-"),
-                "Mode:     %s" % (raw.get("mode") or "-"),
-                "Host:     %s" % (raw.get("hostname") or "-"),
-                "Start:    %s" % syncstate.localTime(raw.get("start")),
-                "Finished: %s" % syncstate.localTime(raw.get("finished")),
-                "Path:     %s" % (raw.get("currentPath") or "-"),
-                "File:     %s" % (raw.get("currentFile") or "-"),
-                "Bytes:    %s" % statusview.humanBytes(raw.get("bytes") or 0),
-                "Result:   %s" % (raw.get("result") or "-"),
-            ]
-            if raw.get("error"):
-                lines += ["", "Last error:"] + raw["error"].split("\n")[:6]
-        else:
-            # no status file yet: explain instead of showing "-" everywhere
-            lines += [
-                "Status:   never ran",
-                "",
-                "No sync has run for this instrument on this host yet.",
-                "",
-                "Start one with the buttons below (days is quick, months takes",
-                "long) — the run continues even if this GUI is closed.",
-                "It is only synced regularly once the cron entry exists.",
-            ]
-        # everything about this instrument in one place
-        events = instrumentEvents(self.instrument)
-        if events:
-            lines += ["", "Recent events:"] + events
-        handLog = handLogTail(self.instrument)
-        if handLog:
-            lines += ["", "Log of syncs started here:"] + handLog
-        if self.running:
-            lines += ["", "Already running — start is disabled; Cancel sync stops it."]
-        with VerticalScroll(id="startDialog"):
-            yield Static("\n".join(lines), id="dialogText")
-            with Horizontal(id="dialogButtons"):
-                yield Button("last 3 days", id="startDays", disabled=self.running)
-                yield Button("last 2 months", id="startMonths", disabled=self.running)
-                yield Button("Back", id="back")
-                yield Button(
-                    "Cancel sync" if self.running else "Cancel", id="cancel"
-                )
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        event.stop()
-        if self._closeDone:  # a double click must not start a second sync
-            return
-        if event.button.id == "back":
-            self.close()
-            return
-        if event.button.id == "cancel":
-            # a running sync is stopped; otherwise Cancel just closes
-            self.close(
-                stopSync(syncstate.readStatus(self.instrument) or {})
-                if statusview.isRunning(syncstate.readStatus(self.instrument))
-                else None
-            )
-            return
-        # re-check: the status may have changed since the dialog opened
-        if statusview.isRunning(syncstate.readStatus(self.instrument)):
-            self.app.notify("%s is already running" % self.instrument, severity="warning")
-            self.close()
-            return
-        args = ["--days", "3"] if event.button.id == "startDays" else ["--months", "2"]
-        process = startSync(self.instrument, args)
-        self.close("started (PID %i)" % process.pid)
-
-    def action_cancel(self) -> None:
-        self.close()
 
 
 class ViewerScreen(CloseOnce, ModalScreen):
@@ -284,6 +197,55 @@ def eventLines(limit=100):
     return lines or ["no events"]
 
 
+def detailText(instrument):
+    """Everything about one instrument for the detail pane, as rich text.
+
+    Read from state/ and the logs; called in a thread because of NFS.
+    """
+    raw = syncstate.readStatus(instrument) or {}
+    text = Text()
+    text.append("%s\n" % instrument, style="bold")
+    if not raw:
+        text.append(
+            "Status:   never ran\n\n"
+            "No sync has run for this instrument on this host yet.\n"
+            "Start one with [s] (last 3 days, quick) or [S] (last 2 months);\n"
+            "the run continues even if this GUI is closed.\n"
+            "It is only synced regularly once the cron entry exists.\n"
+        )
+    else:
+        style = SEVERITY_STYLES[statusview.severity(raw)]
+        fields = [
+            ("Status", statusview.statusLabel(raw), style),
+            ("Source", raw.get("source") or "-", ""),
+            ("Mode", raw.get("mode") or "-", ""),
+            ("Host", raw.get("hostname") or "-", ""),
+            ("Start", syncstate.localTime(raw.get("start")), ""),
+            ("Finished", syncstate.localTime(raw.get("finished")), ""),
+            ("Path", raw.get("currentPath") or "-", ""),
+            ("File", raw.get("currentFile") or "-", ""),
+            ("Bytes", statusview.humanBytes(raw.get("bytes") or 0), ""),
+            ("Result", raw.get("result") or "-", ""),
+        ]
+        for name, value, valueStyle in fields:
+            text.append("%-9s " % (name + ":"))
+            text.append("%s\n" % value, style=valueStyle)
+        if raw.get("error"):
+            text.append("\nLast error:\n", style="bold red")
+            text.append("\n".join(raw["error"].split("\n")[:6]) + "\n", style="red")
+        if statusview.isRunning(raw):
+            text.append("\nRunning — [x] stops it.\n", style="green")
+    events = instrumentEvents(instrument)
+    if events:
+        text.append("\nRecent events:\n", style="bold")
+        text.append("\n".join(events) + "\n")
+    handLog = handLogTail(instrument)
+    if handLog:
+        text.append("\nLog of syncs started here:\n", style="bold")
+        text.append("\n".join(handLog) + "\n")
+    return text
+
+
 SEVERITY_STYLES = {
     "error": "bold red",
     "warn": "yellow",
@@ -298,13 +260,14 @@ class SyncTui(App):
     CSS = """
     #summary { height: 1; padding: 0 1; background: $surface; }
     #disturbances { height: auto; max-height: 40%; padding: 0 1; }
-    #instruments { height: 1fr; }
-    #dialogText { padding: 1 2; }
-    #dialogButtons { height: auto; padding: 1 2; }
+    #instruments { height: 45%; }
+    #detail { height: 1fr; border-top: solid $primary; padding: 0 1; }
     #viewer { padding: 1 2; }
     """
     BINDINGS = [
-        ("s", "start", "Start sync"),
+        ("s", "start", "Sync 3 days"),
+        ("S", "start_months", "Sync 2 months"),
+        ("x", "stop", "Stop sync"),
         ("l", "log", "Log"),
         ("e", "events", "Events"),
         ("a", "ack", "Silence reminders"),
@@ -316,6 +279,8 @@ class SyncTui(App):
         yield Static("", id="summary")
         yield Static("", id="disturbances", markup=False)
         yield DataTable(id="instruments")
+        with VerticalScroll(id="detail"):
+            yield Static("", id="detailText")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -325,13 +290,14 @@ class SyncTui(App):
             table.add_column(column, key=column)
         self.refreshData()
         self.set_interval(1.5, self.refreshData)
+        self.set_interval(1.5, self.refreshDetail)
 
     _refreshing = False
 
     def refreshData(self) -> None:
         """Read state/ in a thread (it lives on NFS), show it when done.
 
-        Nothing is read while a dialog or the log viewer is open: the main
+        Nothing is read while the log viewer is open: the main
         screen is hidden anyway, and the GUI stays responsive for Back.
         """
         if self._refreshing or len(self.screen_stack) > 1:
@@ -384,33 +350,87 @@ class SyncTui(App):
                 table.move_cursor(row=table.get_row_index(selected))
             except Exception:
                 pass
+        self.refreshDetail()
 
     def selectedInstrument(self):
         table = self.query_one("#instruments", DataTable)
         return table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
 
-    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
-        self.openStartDialog(event.row_key.value)
+    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
+        self.refreshDetail()
 
-    def openStartDialog(self, instrument) -> None:
-        if not instrument:
-            self.notify("no instrument selected", severity="warning")
+    def refreshDetail(self) -> None:
+        """Show the selected instrument in the pane below (read in a thread).
+
+        Runs on every cursor move and with the 1.5 s timer, so the status,
+        events and log of the selected instrument update live.
+        """
+        if len(self.screen_stack) > 1:
             return
-        raw = syncstate.readStatus(instrument)
-        running = statusview.isRunning(raw)
-        self.push_screen(StartDialog(instrument, raw, running), self.startDialogClosed)
+        try:
+            instrument = self.selectedInstrument()
+        except Exception:
+            return  # no rows yet
+        self.run_worker(
+            lambda: self._loadDetail(instrument),
+            thread=True,
+            group="detail",
+            exclusive=True,
+        )
 
-    def startDialogClosed(self, result) -> None:
-        if result:
-            self.notify(result)
-        self.screenClosed()
+    def _loadDetail(self, instrument) -> None:
+        try:
+            text = detailText(instrument)
+        except Exception as err:
+            text = Text("cannot read %s: %s" % (instrument, err), style="red")
+        self.call_from_thread(self.showDetail, instrument, text)
+
+    def showDetail(self, instrument, text) -> None:
+        try:
+            if instrument != self.selectedInstrument():
+                return  # the cursor moved on in the meantime
+        except Exception:
+            return
+        self.query_one("#detailText", Static).update(text)
 
     def screenClosed(self, result=None) -> None:
-        """A dialog or viewer is gone: show the state right away."""
+        """The log viewer is gone: show the state right away."""
         self.call_after_refresh(self.refreshData)
+        self.call_after_refresh(self.refreshDetail)
+
+    def startSelected(self, args) -> None:
+        try:
+            instrument = self.selectedInstrument()
+        except Exception:
+            self.notify("no instrument selected", severity="warning")
+            return
+        # the status may have changed since the last refresh
+        if statusview.isRunning(syncstate.readStatus(instrument)):
+            self.notify("%s is already running" % instrument, severity="warning")
+            return
+        process = startSync(instrument, args)
+        self.notify("%s started (PID %i)" % (instrument, process.pid))
+        self.refreshData()
+        self.refreshDetail()
 
     def action_start(self) -> None:
-        self.openStartDialog(self.selectedInstrument())
+        self.startSelected(["--days", "3"])
+
+    def action_start_months(self) -> None:
+        self.startSelected(["--months", "2"])
+
+    def action_stop(self) -> None:
+        try:
+            instrument = self.selectedInstrument()
+        except Exception:
+            self.notify("no instrument selected", severity="warning")
+            return
+        raw = syncstate.readStatus(instrument) or {}
+        if not statusview.isRunning(raw):
+            self.notify("%s is not running" % instrument, severity="warning")
+            return
+        self.notify("%s: %s" % (instrument, stopSync(raw)))
+        self.refreshDetail()
 
     def action_log(self) -> None:
         self.push_screen(ViewerScreen("Latest log", historyTail()), self.screenClosed)
