@@ -78,20 +78,31 @@ class StartDialog(ModalScreen):
 
     def compose(self) -> ComposeResult:
         raw = self.raw
-        lines = [
-            "[b]%s[/b]" % self.instrument,
-            "",
-            "Status:   %s" % statusview.statusLabel(self.running and raw or raw),
-            "Quelle:   %s" % (raw.get("source") or "-"),
-            "Modus:    %s" % (raw.get("mode") or "-"),
-            "Host:     %s" % (raw.get("hostname") or "-"),
-            "Start:    %s" % (raw.get("start") or "-"),
-            "Pfad:     %s" % (raw.get("currentPath") or "-"),
-            "Bytes:    %s" % statusview.humanBytes(raw.get("bytes") or 0),
-            "Ergebnis: %s" % (raw.get("result") or "-"),
-        ]
-        if raw.get("error"):
-            lines += ["", "Letzter Fehler:", raw["error"].split("\n")[0][:200]]
+        lines = ["[b]%s[/b]" % self.instrument, ""]
+        if raw:
+            lines += [
+                "Status:   %s" % statusview.statusLabel(raw),
+                "Quelle:   %s" % (raw.get("source") or "-"),
+                "Modus:    %s" % (raw.get("mode") or "-"),
+                "Host:     %s" % (raw.get("hostname") or "-"),
+                "Start:    %s" % (raw.get("start") or "-"),
+                "Pfad:     %s" % (raw.get("currentPath") or "-"),
+                "Bytes:    %s" % statusview.humanBytes(raw.get("bytes") or 0),
+                "Ergebnis: %s" % (raw.get("result") or "-"),
+            ]
+            if raw.get("error"):
+                lines += ["", "Letzter Fehler:", raw["error"].split("\n")[0][:200]]
+        else:
+            # no status file yet: explain instead of showing "-" everywhere
+            lines += [
+                "Status:   noch nie gelaufen",
+                "",
+                "Auf diesem Host lief für dieses Instrument bisher kein Sync.",
+                "",
+                "Per Knopf unten starten (Tage geht schnell, Monate dauert) —",
+                "der Lauf läuft weiter, auch wenn diese GUI geschlossen wird.",
+                "Regelmäßig wird er erst mit dem Cron-Eintrag synchronisiert.",
+            ]
         if self.running:
             lines += ["", "Läuft schon — der Start ist gesperrt."]
         with VerticalScroll(id="startDialog"):

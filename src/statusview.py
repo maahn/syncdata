@@ -51,7 +51,7 @@ def isRunning(status, now=None):
 def statusLabel(status, now=None):
     """The status column for one instrument."""
     if not status:
-        return "-"
+        return "noch nie gelaufen"
     if status.get("running") and not syncstate.heartbeatFresh(status, now):
         return "abgebrochen"
     if isRunning(status, now):

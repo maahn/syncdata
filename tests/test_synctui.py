@@ -121,6 +121,26 @@ def testClickOnRowOpensTheStartDialog(sandbox):
     run(scenario)
 
 
+def testDialogExplainsNeverRunInstruments(sandbox):
+    # no status file: the dialog explains instead of showing "-" everywhere
+    directory = sandbox / "instruments"
+    directory.mkdir(exist_ok=True)
+    (directory / "inst@site.json").write_text('{"instrument": "inst@site"}')
+
+    async def scenario(app, pilot):
+        await pilot.click("#instruments", offset=(10, 1))
+        dialog = app.screen
+        assert isinstance(dialog, synctui.StartDialog)
+        text = str(dialog.query_one("#dialogText").content)
+        assert "noch nie gelaufen" in text
+        assert "bisher kein Sync" in text
+        assert "Quelle:" not in text  # no "-"-noise without a status
+        # starting is still possible
+        assert dialog.query_one("#startDays").disabled is False
+
+    run(scenario)
+
+
 def testStartButtonsSpawnTheRightArguments(sandbox, monkeypatch):
     syncstate.writeStatus("inst@site", status())
     processes = startedProcesses(monkeypatch)
