@@ -78,7 +78,9 @@ def currentLabel(status, now=None):
         tail = "/".join(parts[-2:]) if len(parts) >= 2 else (parts[-1] if parts else "-")
         progress = status.get("progress")
         percent = "%s %%  " % progress if progress is not None else ""
-        return "%s%s  %s" % (percent, tail, humanBytes(status.get("bytes") or 0))
+        currentFile = os.path.basename(status.get("currentFile") or "")
+        label = "%s%s  %s" % (percent, tail, humanBytes(status.get("bytes") or 0))
+        return "%s  %s" % (label, currentFile) if currentFile else label
     finishedAt = syncstate.parseIso(status.get("finished")) or syncstate.parseIso(
         status.get("heartbeat")
     )

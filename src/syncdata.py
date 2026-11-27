@@ -96,8 +96,10 @@ def mkdir_p(path):
             raise
 
 
-def execute_stdout(command, onProgress=None):
-    # launch application as subprocess and print output constantly
+def execute_stdout(command, onProgress=None, onFile=None):
+    # launch application as subprocess and print output constantly.
+    # "FILE <name>" lines (rsync --out-format) only feed onFile; they stay out
+    # of the printed output (history log) and of the returned output.
     process = subprocess.Popen(
         command,
         shell=True,
@@ -109,6 +111,11 @@ def execute_stdout(command, onProgress=None):
     output = ""
 
     for line in process.stdout:
+        fileMatch = RSYNC_FILE.match(line.rstrip("\n"))
+        if fileMatch:
+            if onFile is not None:
+                onFile(fileMatch.group(1))
+            continue
         print(line, end="", flush=True)
         output += line
         if onProgress is not None:
@@ -122,6 +129,8 @@ def execute_stdout(command, onProgress=None):
 
 # --info=progress2 prints updates on one line: " 1,234  45%   1.2MB/s  0:00:30"
 RSYNC_PROGRESS = re.compile(r"^\s*[\d,.]+ \s*(\d{1,3})%")
+# --out-format='FILE %n' prints one line per file that starts to transfer
+RSYNC_FILE = re.compile(r"^\s*FILE (.+)$")
 
 
 _rsyncProgressSupported = None
@@ -423,7 +432,11 @@ def sync(LocalPath, RemotePath, sshOptions, user, host, rsyncOptions, chmod="F64
     # No -v: the file lists made up about half of the history logs (4.76 M
     # lines in 59 days). The --stats block is all we parse, and the live
     # view of a running sync comes from state/ instead.
-    progressOpt = "--info=progress2 " if rsyncSupportsProgress() else ""
+    # Instead the file names go through a marked format: execute_stdout keeps
+    # them out of the log and passes the current one on to the run status.
+    progressSupported = rsyncSupportsProgress()
+    infoOpt = "--info=progress2,name1" if progressSupported else "--info=name1"
+    progressOpt = "%s --out-format='FILE %%n' " % infoOpt
     command = (
         "%s -rlt %s--modify-window=2 %s %s --stats --timeout=%s %s -e 'ssh %s' %s@%s:%s %s"
         % (RSYNC_BIN, progressOpt, chmodOpt, chownOpt, sshTimeout, rsyncOptions, sshOptions, user, host, RemotePath, LocalPath)
@@ -433,21 +446,34 @@ def sync(LocalPath, RemotePath, sshOptions, user, host, rsyncOptions, chmod="F64
     error = None
     transferredBytes = 0
 
-    def onProgress(percent):
-        # a status write per progress line would be too much for NFS; at
-        # most one update every 5 s
-        if tracker is None:
-            return
-        now = time.monotonic()
-        if now - getattr(onProgress, "last", 0) < 5:
-            return
-        onProgress.last = now
-        tracker.update(progress=percent)
+    # a status write per progress or file line would be too much for NFS; at
+    # most one update every 5 s, carrying the latest file name
+    live = {"last": 0.0, "file": None}
 
-    onProgress.last = 0
+    def writeLive(**fields):
+        now = time.monotonic()
+        if now - live["last"] < 5:
+            return
+        live["last"] = now
+        tracker.update(currentFile=live["file"], **fields)
+
+    def onProgress(percent):
+        if tracker is not None:
+            writeLive(progress=percent)
+
+    def onFile(name):
+        if name == "." or name.endswith("/"):  # directories are no transfers
+            return
+        live["file"] = name
+        if tracker is not None:
+            writeLive()
 
     try:
-        errorcode, syncResult = execute_stdout(command, onProgress=onProgress if progressOpt else None)
+        errorcode, syncResult = execute_stdout(
+            command,
+            onProgress=onProgress if progressSupported else None,
+            onFile=onFile,
+        )
     except Exception as Argument:
         print(Argument)
         error = str(Argument)
@@ -460,7 +486,7 @@ def sync(LocalPath, RemotePath, sshOptions, user, host, rsyncOptions, chmod="F64
         transferredBytes = parseRsyncOutput(syncResult)
 
     if tracker is not None:
-        tracker.update(progress=None)  # this folder is done
+        tracker.update(progress=None, currentFile=None)  # this folder is done
 
     try:
         os.rmdir(LocalPath)

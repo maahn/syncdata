@@ -240,7 +240,7 @@ hyy :2204/:2205  Connection refused  for 23 h  5 instr.  reported
 [s] Start sync  [l] Log  [e] Events  [a] Acknowledge  [m] Mute  [q] Quit
 ```
 
-A click on an instrument opens a dialog with the status, the last error and start buttons ("last 3 days" / "last 2 months"). Syncs started from the GUI run detached and survive closing the GUI; the output goes to `logs/hand_<instrument>.log`.
+A click on an instrument opens a dialog with the status, the file currently being transferred, the last error, start buttons and a Back button ("last 3 days" / "last 2 months"). Syncs started from the GUI run detached and survive closing the GUI; the output goes to `logs/hand_<instrument>.log`.
 
 ## Global Configuration
 

@@ -39,7 +39,7 @@ This is an automated rsync-based synchronization tool for scientific instrument 
 
 5. **synctui.py** - Terminal GUI (textual)
    - Reads only `state/` every 1.5 s, never syncs and never locks
-   - A click on an instrument opens a dialog with start buttons; started syncs run detached (`start_new_session=True`)
+   - A click on an instrument opens a dialog (status, current file, Back/Cancel and start buttons); started syncs run detached (`start_new_session=True`)
    - Key bindings: s start, l log, e events, a acknowledge, m mute, q quit
 
 6. **realtimedata.py** - Real-time status fetcher
@@ -74,7 +74,7 @@ File naming convention: `<instrument_name>@<site_code>.json` (e.g., `visss1_lead
 **Rsync command structure** (in `sync()`):
 - Uses `/usr/bin/rsync -rlt --modify-window=2 --chmod=... --chown=:... --stats --timeout=45`
 - `--info=progress2` is added when the local rsync supports it (>= 3.1.0, version-checked once); the percent is throttled into the run status (at most one write every 5 s)
-- No `-v`: the file lists made up about half of the history logs (4.76 M lines in 59 days)
+- No `-v`: the file lists made up about half of the history logs (4.76 M lines in 59 days). Instead `--info=name1 --out-format='FILE %n'` marks the file names; `execute_stdout` keeps those lines out of the log and the status gets `currentFile` (throttled with the percent, reset when the folder is done), shown in the GUI table and dialog
 - SSH connection test performed before sync to validate multiplexing
 - Empty directories are removed after sync
 

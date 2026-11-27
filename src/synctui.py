@@ -91,6 +91,7 @@ class StartDialog(ModalScreen):
                 "Host:     %s" % (raw.get("hostname") or "-"),
                 "Start:    %s" % (raw.get("start") or "-"),
                 "Path:     %s" % (raw.get("currentPath") or "-"),
+                "File:     %s" % (raw.get("currentFile") or "-"),
                 "Bytes:    %s" % statusview.humanBytes(raw.get("bytes") or 0),
                 "Result:   %s" % (raw.get("result") or "-"),
             ]
@@ -114,10 +115,11 @@ class StartDialog(ModalScreen):
             with Horizontal(id="dialogButtons"):
                 yield Button("last 3 days", id="startDays", disabled=self.running)
                 yield Button("last 2 months", id="startMonths", disabled=self.running)
+                yield Button("Back", id="back")
                 yield Button("Cancel", id="cancel")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "cancel":
+        if event.button.id in ("back", "cancel"):
             self.dismiss(None)
             return
         # re-check: the status may have changed since the dialog opened
@@ -146,6 +148,10 @@ class ViewerScreen(ModalScreen):
     def compose(self) -> ComposeResult:
         with VerticalScroll(id="viewer"):
             yield Static("[b]%s[/b]\n\n%s" % (self.viewTitle, "\n".join(self.lines)))
+        yield Button("Back", id="back")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(None)
 
     def action_cancel(self) -> None:
         self.dismiss(None)

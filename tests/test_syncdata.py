@@ -96,7 +96,7 @@ def testSyncKeepsBytesAndReportsErrorOnPartialFailure(tmp_path, monkeypatch):
 
 
 def testSyncSurvivesExecutionFailure(tmp_path, monkeypatch):
-    def fail(command, onProgress=None):
+    def fail(command, **kwargs):
         raise OSError("cannot start")
 
     monkeypatch.setattr(syncdata, "execute_stdout", fail)
@@ -165,6 +165,48 @@ def testExecute_stdoutParsesProgress(tmp_path):
     assert "done" in output
 
 
+def testExecute_stdoutHandsFilesOnAndKeepsThemOutOfTheLog(tmp_path, capsys):
+    script = tmp_path / "files.sh"
+    script.write_text(
+        '#!/bin/sh\nprintf "FILE a/b.jpg\\n"\nprintf " 1,234  45%%   1.2MB/s  0:00:30\\n"\n'
+        'printf "FILE c.jpg\\n"\nprintf "done\\n"\n'
+    )
+    script.chmod(0o755)
+    files, percents = [], []
+    code, output = syncdata.execute_stdout(
+        str(script), onProgress=percents.append, onFile=files.append
+    )
+    assert files == ["a/b.jpg", "c.jpg"]
+    assert percents == [45]
+    assert "FILE" not in output
+    assert "FILE" not in capsys.readouterr().out
+    assert "done" in output
+
+
+def testSyncPassesTheCurrentFileToTheStatus(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_RSYNC_FILES", "sub/ a/first.jpg b.jpg")
+
+    class Tracker:
+        def __init__(self):
+            self.updates = []
+
+        def update(self, **fields):
+            self.updates.append(fields)
+
+    tracker = Tracker()
+    output, error, transferred, command = syncdata.sync(
+        str(tmp_path / "local"), "/remote/", "-p 2200", "user", "host.invalid", "",
+        tracker=tracker,
+    )
+    assert error is None
+    assert "--out-format='FILE %n'" in command
+    assert "FILE" not in output
+    # the directory is skipped; the first file shows at once (the next ones
+    # fall into the 5 s throttle), and the folder end resets it
+    assert tracker.updates[0] == {"currentFile": "a/first.jpg"}
+    assert tracker.updates[-1] == {"progress": None, "currentFile": None}
+
+
 def testProgressIsWrittenIntoTheStatus(anySync, instrument, tmp_path, monkeypatch):
     import syncstate
 
@@ -195,6 +237,9 @@ def testStatusviewShowsThePercent(sandbox):
     # without progress there is no percent
     status["progress"] = None
     assert "%" not in statusview.currentLabel(status)
+    # the current file shows by its name
+    status["currentFile"] = "2026/11/f_0001.jpg"
+    assert statusview.currentLabel(status).endswith("f_0001.jpg")
 
 
 def testStatusviewNamesNeverRunInstruments(sandbox):

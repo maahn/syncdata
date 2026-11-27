@@ -146,8 +146,8 @@ def testArmedAlertsPostToMattermost(sandbox, monkeypatch, posts, capsys):
     alerts.sendDueMessages(state, {"a@site": config()}, later(minutes=5))
     assert len(posts) == 1
     assert posts[0]["channel"] == "testchannel"
-    assert "seit" in posts[0]["text"]
-    assert "nicht erreichbar" in posts[0]["text"]
+    assert "unreachable for" in posts[0]["text"]
+    assert "instruments affected" in posts[0]["text"]
     assert posts[0]["username"] == "syncdata"
 
 
@@ -190,7 +190,7 @@ def testResolveMessageEvenWhenAcknowledged(sandbox, capsys):
     state["dryRun"] = True
     alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", True, "3")], later(hours=30))
     alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", True, "4")], later(hours=30, minutes=1))
-    assert "wieder erreichbar" in capsys.readouterr().out
+    assert "reachable again" in capsys.readouterr().out
 
 
 def testMuteSuppressesMessagesButNotLogging(sandbox, capsys, posts):
@@ -248,7 +248,7 @@ def testNoDataAlarmAfter48Hours(sandbox, capsys):
     alerts.checkNoData(state, configs, statuses, later(hours=1))
     assert "would send" not in capsys.readouterr().out
     alerts.checkNoData(state, configs, statuses, later(hours=49))
-    assert "ohne neue Daten" in capsys.readouterr().out
+    assert "without new data" in capsys.readouterr().out
 
 
 def testNoDataResolveWhenDataReturns(sandbox, capsys):
@@ -263,7 +263,7 @@ def testNoDataResolveWhenDataReturns(sandbox, capsys):
     alerts.checkNoData(
         state, configs, {"a@site": status("ok", lastDataAt=fresh.isoformat())}, fresh
     )
-    assert "wieder neue Daten" in capsys.readouterr().out
+    assert "new data again" in capsys.readouterr().out
 
 
 def testNoDataAlarmSparesARunningSync(sandbox, capsys):
@@ -325,7 +325,7 @@ def testRealtimeAlarmWhenQuicklooksAreStale(sandbox, capsys):
     configs = {"a@site": realtimeConfig(sandbox)}
     statuses = {"a@site": status("ok")}
     alerts.checkRealtimeAge(state, configs, statuses, realLater())
-    assert "ohne neue Quicklooks" in capsys.readouterr().out
+    assert "without new quicklooks" in capsys.readouterr().out
     assert state["realtime"]["a@site"]["open"] is True
 
 
@@ -350,7 +350,7 @@ def testRealtimeResolveWhenQuicklooksReturn(sandbox, capsys):
     capsys.readouterr()
     freshQuicklook(sandbox, ageHours=0.1)  # new fetch updates the mtime
     alerts.checkRealtimeAge(state, configs, statuses, realLater(hours=0.1))
-    assert "wieder neue Quicklooks" in capsys.readouterr().out
+    assert "new quicklooks again" in capsys.readouterr().out
     assert state["realtime"]["a@site"]["open"] is False
 
 
@@ -387,7 +387,7 @@ def testRealtimeMaxAgeIsConfigurable(sandbox, capsys):
     freshQuicklook(sandbox, ageHours=1)
     configs = {"a@site": realtimeConfig(sandbox, realtimeMaxAge=1800)}  # 30 min
     alerts.checkRealtimeAge(state, configs, {"a@site": status("ok")}, realLater())
-    assert "ohne neue Quicklooks" in capsys.readouterr().out
+    assert "without new quicklooks" in capsys.readouterr().out
 
 
 def testRealtimeAlarmIsOnlyLoggedInDryRun(sandbox, capsys, posts):
@@ -414,7 +414,7 @@ def testHangingRunAlarm(sandbox, capsys):
         )
     }
     alerts.checkHanging(state, configs, statuses, later(hours=3))
-    assert "hängt möglicherweise" in capsys.readouterr().out
+    assert "possibly hanging" in capsys.readouterr().out
 
 
 def testNormalRunDoesNotHang(sandbox, capsys):
@@ -613,10 +613,10 @@ def testOverviewTextListsInstrumentsAndDisturbances(sandbox):
     text, configs, problems = alerts.overviewText(now=NOW)
     assert problems is True
     assert "a@site" in text
-    assert "Instrumente" in text
+    assert "instruments" in text
     assert "site :2204" in text  # the disturbance line
-    assert "Betroffen: a@site" in text
-    assert "Störung" in text
+    assert "Affected: a@site" in text
+    assert "Disturbance" in text
     assert configs["a@site"]["channel"] == "testchannel"
 
 
@@ -630,7 +630,7 @@ def testOverviewWithoutProblemsSendsNothing(sandbox, monkeypatch, posts, capsys)
     )
     alerts.overview(now=NOW)
     assert posts == []
-    assert "alles ok, keine Nachricht" in capsys.readouterr().out
+    assert "all ok, no message" in capsys.readouterr().out
 
 
 def testStaleDataIsAProblem(sandbox):
@@ -653,7 +653,7 @@ def testStaleDataIsAProblem(sandbox):
     )
     text, configs, problems = alerts.overviewText(now=NOW)
     assert problems is True
-    assert "letzte Daten >24 h" in text
+    assert "last data >24 h" in text
     assert "a@site" in text
 
 
@@ -674,7 +674,7 @@ def testOverviewPostsWhenArmed(sandbox, monkeypatch, posts, capsys):
     alerts.overview(now=NOW)
     assert len(posts) == 1
     assert posts[0]["channel"] == "testchannel"
-    assert "Überblick" in posts[0]["text"]
+    assert "overview" in posts[0]["text"]
     assert posts[0]["username"] == "syncdata"
 
 
@@ -689,4 +689,4 @@ def testOverviewCountsAlertsOfTheLast24h(sandbox):
     writeOverviewFixtures(sandbox)
     syncstate.appendEvent("alert", "a@site", "test alert")
     text, configs, problems = alerts.overviewText(now=NOW)
-    assert "Alarme letzte 24 h: 1" in text
+    assert "Alarms last 24 h: 1" in text

@@ -267,6 +267,46 @@ def testLogAndEventViewersOpen(sandbox):
     run(scenario)
 
 
+def testBackButtonsCloseTheScreens(sandbox):
+    syncstate.writeStatus("inst@site", status())
+
+    async def scenario(app, pilot):
+        # the status dialog: Back sits next to Cancel
+        await pilot.click("#instruments", offset=(10, 1))
+        assert isinstance(app.screen, synctui.StartDialog)
+        assert app.screen.query_one("#back")
+        assert app.screen.query_one("#cancel")
+        await pilot.click("#back")
+        await pilot.pause()
+        assert not isinstance(app.screen, synctui.StartDialog)
+
+        # the log viewer
+        await pilot.press("l")
+        await pilot.pause()
+        assert isinstance(app.screen, synctui.ViewerScreen)
+        await pilot.click("#back")
+        await pilot.pause()
+        assert not isinstance(app.screen, synctui.ViewerScreen)
+
+    run(scenario)
+
+
+def testDialogShowsTheCurrentFile(sandbox):
+    syncstate.writeStatus(
+        "inst@site",
+        status(running=True, result="running", currentFile="2026/11/05/f_0001.jpg"),
+    )
+
+    async def scenario(app, pilot):
+        await pilot.click("#instruments", offset=(10, 1))
+        text = str(app.screen.query_one("#dialogText").content)
+        assert "File:     2026/11/05/f_0001.jpg" in text
+        table = app.query_one("#instruments")
+        assert "f_0001.jpg" in table.get_row_at(0)[3]
+
+    run(scenario)
+
+
 def testQuitKeyEndsTheApp(sandbox):
     async def scenario(app, pilot):
         await pilot.press("q")

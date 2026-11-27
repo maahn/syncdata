@@ -223,7 +223,7 @@ def applyOutcomes(state, outcomes, now, configs=None, deliverFn=deliver):
                     deliverFn(
                         state,
                         "resolve",
-                        "%s wieder erreichbar, unterbrochen für %s"
+                        "%s reachable again, interrupted for %s"
                         % (outcome["endpoint"], duration),
                         channelsOf(configs, [outcome["endpoint"]]),
                         now,
@@ -270,8 +270,8 @@ def sendDueMessages(state, configs, now):
             for endpoint in endpoints
         )
         duration = humanDuration((now - oldest).total_seconds())
-        reason = state["endpoints"][endpoints[0]]["lastReason"] or "unbekannt"
-        text = "%s %s seit %s nicht erreichbar (%s), %i Instrumente betroffen: %s" % (
+        reason = state["endpoints"][endpoints[0]]["lastReason"] or "unknown"
+        text = "%s %s unreachable for %s (%s), %i instruments affected: %s" % (
             label,
             ports,
             duration,
@@ -312,7 +312,7 @@ def checkNoData(state, configs, statuses, now):
                 deliver(
                     state,
                     "no_data_resolve",
-                    "%s wieder neue Daten, unterbrochen für %s"
+                    "%s new data again, interrupted for %s"
                     % (instrument, duration),
                     config.get("channel", ""),
                     now,
@@ -332,7 +332,7 @@ def checkNoData(state, configs, statuses, now):
             deliver(
                 state,
                 "no_data",
-                "%s seit %s ohne neue Daten (letzte Daten %s)"
+                "%s without new data for %s (last data %s)"
                 % (instrument, humanDuration(age), status.get("lastDataAt")),
                 config.get("channel", ""),
                 now,
@@ -362,7 +362,7 @@ def checkHanging(state, configs, statuses, now):
             deliver(
                 state,
                 "hanging",
-                "%s läuft seit %s, hängt möglicherweise (gestartet %s)"
+                "%s running for %s, possibly hanging (started %s)"
                 % (instrument, humanDuration(age), status.get("start")),
                 configs.get(instrument, {}).get("channel", ""),
                 now,
@@ -426,7 +426,7 @@ def checkRealtimeAge(state, configs, statuses, now):
                 deliver(
                     state,
                     "realtime_resolve",
-                    "%s wieder neue Quicklooks, unterbrochen für %s"
+                    "%s new quicklooks again, interrupted for %s"
                     % (instrument, duration),
                     config.get("channel", ""),
                     now,
@@ -445,7 +445,7 @@ def checkRealtimeAge(state, configs, statuses, now):
             deliver(
                 state,
                 "realtime",
-                "%s seit %s ohne neue Quicklooks (letzte Datei %s)"
+                "%s without new quicklooks for %s (last file %s)"
                 % (instrument, humanDuration(age), newestPath),
                 config.get("channel", ""),
                 now,
@@ -563,7 +563,7 @@ def parseHistoryLogs(logsDir):
                         "host": match.group("host"),
                         "port": parsePort(match.group("opts")),
                         "ok": False,
-                        "reason": "keine Ursache im Log",
+                        "reason": "no cause in the log",
                     }
                     continue
                 if " connection o.k." in line and pending is not None:
@@ -660,12 +660,12 @@ def overviewText(now=None):
 
     problems = bool(view["disturbances"])
     lines = [
-        "syncdata Überblick %s" % now.strftime("%d.%m. %H:%M UTC"),
-        "%i Instrumente: %s" % (len(view["rows"]), counts or "-"),
+        "syncdata overview %s" % now.strftime("%d.%m. %H:%M UTC"),
+        "%i instruments: %s" % (len(view["rows"]), counts or "-"),
     ]
-    lines += ["Störung: %s" % line for line in view["disturbances"]]
+    lines += ["Disturbance: %s" % line for line in view["disturbances"]]
     if not view["disturbances"]:
-        lines.append("keine Störungen")
+        lines.append("no disturbances")
     else:
         openEndpoints = [
             endpoint
@@ -674,7 +674,7 @@ def overviewText(now=None):
         ]
         affected = instrumentsOnEndpoints(configs, openEndpoints)
         if affected:
-            lines.append("Betroffen: %s" % ", ".join(sorted(affected)))
+            lines.append("Affected: %s" % ", ".join(sorted(affected)))
 
     # instruments without new data for a day or longer
     stale = [
@@ -684,8 +684,8 @@ def overviewText(now=None):
     ]
     if stale:
         problems = True
-        lines.append("letzte Daten >24 h: %s" % ", ".join(stale))
-    lines.append("Alarme letzte 24 h: %i" % alertCountLast24h(now))
+        lines.append("last data >24 h: %s" % ", ".join(stale))
+    lines.append("Alarms last 24 h: %i" % alertCountLast24h(now))
     return "\n".join(lines), configs, problems
 
 
@@ -710,7 +710,7 @@ def overview(now=None):
     now = now or syncstate.utcNow()
     text, configs, problems = overviewText(now)
     if not problems:
-        print("[overview] alles ok, keine Nachricht")
+        print("[overview] all ok, no message")
         return text
     channel = syncdata.CONFIG.get("overviewChannel", "")
     if not channel:
