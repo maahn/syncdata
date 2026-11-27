@@ -197,6 +197,14 @@ def testStatusviewShowsThePercent(sandbox):
     assert "%" not in statusview.currentLabel(status)
 
 
+def testStatusviewNamesNeverRunInstruments(sandbox):
+    # no status file: say so instead of a cryptic "-"
+    import statusview
+
+    assert statusview.statusLabel(None) == "never ran"
+    assert statusview.currentLabel(None) == "never ran"
+
+
 # ------------------------------------------------------------- checkConnection
 
 

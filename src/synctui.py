@@ -82,20 +82,31 @@ class StartDialog(ModalScreen):
 
     def compose(self) -> ComposeResult:
         raw = self.raw
-        lines = [
-            "[b]%s[/b]" % self.instrument,
-            "",
-            "Status:   %s" % statusview.statusLabel(self.running and raw or raw),
-            "Source:   %s" % (raw.get("source") or "-"),
-            "Mode:     %s" % (raw.get("mode") or "-"),
-            "Host:     %s" % (raw.get("hostname") or "-"),
-            "Start:    %s" % (raw.get("start") or "-"),
-            "Path:     %s" % (raw.get("currentPath") or "-"),
-            "Bytes:    %s" % statusview.humanBytes(raw.get("bytes") or 0),
-            "Result:   %s" % (raw.get("result") or "-"),
-        ]
-        if raw.get("error"):
-            lines += ["", "Last error:", raw["error"].split("\n")[0][:200]]
+        lines = ["[b]%s[/b]" % self.instrument, ""]
+        if raw:
+            lines += [
+                "Status:   %s" % statusview.statusLabel(raw),
+                "Source:   %s" % (raw.get("source") or "-"),
+                "Mode:     %s" % (raw.get("mode") or "-"),
+                "Host:     %s" % (raw.get("hostname") or "-"),
+                "Start:    %s" % (raw.get("start") or "-"),
+                "Path:     %s" % (raw.get("currentPath") or "-"),
+                "Bytes:    %s" % statusview.humanBytes(raw.get("bytes") or 0),
+                "Result:   %s" % (raw.get("result") or "-"),
+            ]
+            if raw.get("error"):
+                lines += ["", "Last error:", raw["error"].split("\n")[0][:200]]
+        else:
+            # no status file yet: explain instead of showing "-" everywhere
+            lines += [
+                "Status:   never ran",
+                "",
+                "No sync has run for this instrument on this host yet.",
+                "",
+                "Start one with the buttons below (days is quick, months takes",
+                "long) — the run continues even if this GUI is closed.",
+                "It is only synced regularly once the cron entry exists.",
+            ]
         if self.running:
             lines += ["", "Already running — start is disabled."]
         with VerticalScroll(id="startDialog"):
