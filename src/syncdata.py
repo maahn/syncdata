@@ -8,11 +8,13 @@ import json
 import logging
 import os
 import re
+import signal
 import smtplib
 import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 # from dateutil.relativedelta import relativedelta
@@ -96,6 +98,14 @@ def mkdir_p(path):
             raise
 
 
+class SyncCancelled(BaseException):
+    """The run was stopped from outside (SIGTERM, e.g. Cancel in the GUI).
+
+    A BaseException like KeyboardInterrupt, so the broad `except Exception`
+    handlers on the way do not swallow it and carry on with the next folder.
+    """
+
+
 def execute_stdout(command, onProgress=None, onFile=None):
     # launch application as subprocess and print output constantly.
     # "FILE <name>" lines (rsync --out-format) only feed onFile; they stay out
@@ -107,9 +117,26 @@ def execute_stdout(command, onProgress=None, onFile=None):
         stderr=subprocess.STDOUT,
         text=True,
         bufsize=1,
+        # own process group: a cancelled run takes rsync and ssh down with it
+        start_new_session=True,
     )
     output = ""
 
+    try:
+        output = _readOutput(process, onProgress, onFile)
+    except BaseException:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except OSError:
+            pass
+        process.wait()
+        raise
+    process.wait()
+    return process.returncode, output
+
+
+def _readOutput(process, onProgress, onFile):
+    output = ""
     for line in process.stdout:
         fileMatch = RSYNC_FILE.match(line.rstrip("\n"))
         if fileMatch:
@@ -122,9 +149,7 @@ def execute_stdout(command, onProgress=None, onFile=None):
             match = RSYNC_PROGRESS.match(line)
             if match:
                 onProgress(int(match.group(1)))
-
-    process.wait()
-    return process.returncode, output
+    return output
 
 
 # --info=progress2 prints updates on one line: " 1,234  45%   1.2MB/s  0:00:30"
@@ -291,6 +316,15 @@ def _runSync(hostPaths, **kwargs):
     lock = FileLock(lockfile, timeout=1)
     tracker = syncstate.StatusTracker(instrument, source=source, mode=mode)
 
+    # SIGTERM (Cancel in the GUI) stops this run cleanly with the result
+    # "cancelled"; only possible in the main thread
+    def onTerm(signum, frame):
+        raise SyncCancelled()
+
+    previousHandler = None
+    if threading.current_thread() is threading.main_thread():
+        previousHandler = signal.signal(signal.SIGTERM, onTerm)
+
     # Connection test before the sync. Open ssh to host and exit immediatelly.
     # If successful than carry on with sync, if not than skip the sync.
     # This is important for ssh multiplexing, in case that this connection
@@ -332,6 +366,11 @@ def _runSync(hostPaths, **kwargs):
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as err:
                 tracker.finish(result="connection", error=errorReason(err))
                 raise
+            except SyncCancelled:
+                tracker.finish(
+                    bytes=transferredBytes, result="cancelled", error="cancelled"
+                )
+                raise
             tracker.finish(
                 bytes=transferredBytes, result=_runResult(transferredBytes, syncErrors)
             )
@@ -339,6 +378,8 @@ def _runSync(hostPaths, **kwargs):
         print("connection error.")
         body = connectionErrorBody(instrument, err)
         _notify(kwargs, body)
+    except SyncCancelled:
+        print("sync cancelled.")
     except Timeout:
         print("lock file error.")
         tracker.locked()
@@ -357,6 +398,9 @@ def _runSync(hostPaths, **kwargs):
                 body += "%s\n" % e
 
             _notify(kwargs, body)
+    finally:
+        if previousHandler is not None:
+            signal.signal(signal.SIGTERM, previousHandler)
 
     print("%s sync done, %i bytes transferred" % (mode, transferredBytes))
     return transferredBytes

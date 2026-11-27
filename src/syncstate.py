@@ -22,6 +22,7 @@ import datetime
 import glob
 import json
 import os
+import signal
 import socket
 import threading
 
@@ -39,6 +40,7 @@ ERROR_KINDS = (
     "no_new_data",
     "locked",
     "remote_dir_missing",
+    "cancelled",
 )
 
 def findRoot():
@@ -274,7 +276,16 @@ class StatusTracker:
         )
         self._write()
         self._thread = threading.Thread(target=self._heartbeat, daemon=True)
-        self._thread.start()
+        # SIGTERM (Cancel in the GUI) must reach the main thread, which is
+        # blocked reading rsync: the heartbeat thread gets it blocked
+        blocked = hasattr(signal, "pthread_sigmask")
+        if blocked:
+            old = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+        try:
+            self._thread.start()
+        finally:
+            if blocked:
+                signal.pthread_sigmask(signal.SIG_SETMASK, old)
         return self
 
     def _heartbeat(self):

@@ -64,6 +64,7 @@ def statusLabel(status, now=None):
         "partial": "partial",
         "no_new_data": "no data",
         "locked": "locked",
+        "cancelled": "cancelled",
         "remote_dir_missing": "no folder",
     }.get(result, "-")
 

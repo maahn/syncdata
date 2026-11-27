@@ -1,6 +1,7 @@
 import datetime
 import glob
 import os
+import subprocess
 import sys
 import time
 
@@ -205,6 +206,32 @@ def testSyncPassesTheCurrentFileToTheStatus(tmp_path, monkeypatch):
     # fall into the 5 s throttle), and the folder end resets it
     assert tracker.updates[0] == {"currentFile": "a/first.jpg"}
     assert tracker.updates[-1] == {"progress": None, "currentFile": None}
+
+
+def testSigtermCancelsTheRunAndRecordsIt(
+    anySync, instrument, posts, monkeypatch, tmp_path
+):
+    import signal
+
+    import syncstate
+
+    monkeypatch.setenv("FAKE_RSYNC_SLEEP", "30")
+    before = signal.getsignal(signal.SIGTERM)
+    # what Cancel in the GUI does, once rsync is running: another process
+    # sends SIGTERM
+    killer = subprocess.Popen(["sh", "-c", "sleep 1.5; kill -TERM %i" % os.getpid()])
+    started = time.monotonic()
+    try:
+        anySync(**instrument)
+    finally:
+        killer.kill()
+        killer.wait()
+    assert time.monotonic() - started < 20  # rsync was killed, not awaited
+    status = syncstate.readStatus("testinst@site")
+    assert status["result"] == "cancelled"
+    assert status["running"] is False
+    assert posts == []  # a cancelled run is no failure
+    assert signal.getsignal(signal.SIGTERM) == before
 
 
 def testProgressIsWrittenIntoTheStatus(anySync, instrument, tmp_path, monkeypatch):

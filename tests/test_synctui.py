@@ -3,6 +3,8 @@
 import asyncio
 import json
 import os
+import signal
+import socket
 
 import pytest
 
@@ -305,6 +307,66 @@ def testDialogShowsTheCurrentFile(sandbox):
         assert "f_0001.jpg" in table.get_row_at(0)[3]
 
     run(scenario)
+
+
+def runningStatus(**overrides):
+    return status(
+        running=True,
+        result="running",
+        hostname=socket.gethostname(),
+        pid=4242,
+        **overrides
+    )
+
+
+def testCancelStopsARunningSync(sandbox, monkeypatch):
+    syncstate.writeStatus("inst@site", runningStatus())
+    killed = []
+    monkeypatch.setattr(synctui.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+
+    async def scenario(app, pilot):
+        await pilot.click("#instruments", offset=(10, 1))
+        assert str(app.screen.query_one("#cancel").label) == "Cancel sync"
+        await pilot.click("#cancel")
+        await pilot.pause()
+        assert not isinstance(app.screen, synctui.StartDialog)
+
+    run(scenario)
+    assert killed == [(4242, signal.SIGTERM)]
+
+
+def testCancelOnAFinishedInstrumentOnlyCloses(sandbox, monkeypatch):
+    syncstate.writeStatus("inst@site", status(result="partial"))
+    killed = []
+    monkeypatch.setattr(synctui.os, "kill", lambda pid, sig: killed.append(pid))
+
+    async def scenario(app, pilot):
+        await pilot.click("#instruments", offset=(10, 1))
+        await pilot.click("#cancel")
+        await pilot.pause()
+        assert not isinstance(app.screen, synctui.StartDialog)
+
+    run(scenario)
+    assert killed == []
+
+
+def testStopSyncMessages():
+    sent = []
+    raw = {"hostname": socket.gethostname(), "pid": 7}
+    assert synctui.stopSync(raw, kill=lambda p, s: sent.append((p, s))) == (
+        "stopping the sync"
+    )
+    assert sent == [(7, signal.SIGTERM)]
+    # a pid from another host means nothing here
+    other = {"hostname": "elsewhere.invalid", "pid": 7}
+    assert "elsewhere.invalid" in synctui.stopSync(other, kill=sent.append)
+    assert len(sent) == 1
+
+    def gone(pid, sig):
+        raise ProcessLookupError
+
+    assert "not running anymore" in synctui.stopSync(raw, kill=gone)
+    assert "no process id" in synctui.stopSync({"hostname": raw["hostname"]})
 
 
 def testQuitKeyEndsTheApp(sandbox):

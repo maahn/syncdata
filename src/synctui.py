@@ -15,6 +15,8 @@ a sync started from here runs detached and survives closing the GUI.
 """
 
 import os
+import signal
+import socket
 import subprocess
 import sys
 
@@ -69,6 +71,27 @@ def startSync(instrument, extraArgs, root=None, popen=None):
     return process
 
 
+def stopSync(raw, kill=None):
+    """Stop the running sync of a status with SIGTERM; returns a message.
+
+    syncdata.py catches the signal, kills rsync and writes the result
+    "cancelled". A pid only means something on the host that wrote it.
+    """
+    kill = kill or os.kill
+    host = raw.get("hostname")
+    if host != socket.gethostname():
+        return "runs on %s — stop it there" % host
+    try:
+        kill(int(raw["pid"]), signal.SIGTERM)
+    except (KeyError, TypeError, ValueError):
+        return "no process id in the status"
+    except ProcessLookupError:
+        return "the sync is not running anymore"
+    except OSError as err:
+        return "could not stop the sync: %s" % err
+    return "stopping the sync"
+
+
 class StartDialog(ModalScreen):
     """Status of one instrument, last error and start buttons."""
 
@@ -109,18 +132,28 @@ class StartDialog(ModalScreen):
                 "It is only synced regularly once the cron entry exists.",
             ]
         if self.running:
-            lines += ["", "Already running — start is disabled."]
+            lines += ["", "Already running — start is disabled; Cancel sync stops it."]
         with VerticalScroll(id="startDialog"):
             yield Static("\n".join(lines), id="dialogText")
             with Horizontal(id="dialogButtons"):
                 yield Button("last 3 days", id="startDays", disabled=self.running)
                 yield Button("last 2 months", id="startMonths", disabled=self.running)
                 yield Button("Back", id="back")
-                yield Button("Cancel", id="cancel")
+                yield Button(
+                    "Cancel sync" if self.running else "Cancel", id="cancel"
+                )
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id in ("back", "cancel"):
+        if event.button.id == "back":
             self.dismiss(None)
+            return
+        if event.button.id == "cancel":
+            # a running sync is stopped; otherwise Cancel just closes
+            self.dismiss(
+                stopSync(syncstate.readStatus(self.instrument) or {})
+                if statusview.isRunning(syncstate.readStatus(self.instrument))
+                else None
+            )
             return
         # re-check: the status may have changed since the dialog opened
         if statusview.isRunning(syncstate.readStatus(self.instrument)):

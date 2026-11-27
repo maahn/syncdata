@@ -39,7 +39,7 @@ This is an automated rsync-based synchronization tool for scientific instrument 
 
 5. **synctui.py** - Terminal GUI (textual)
    - Reads only `state/` every 1.5 s, never syncs and never locks
-   - A click on an instrument opens a dialog (status, current file, Back/Cancel and start buttons); started syncs run detached (`start_new_session=True`)
+   - A click on an instrument opens a dialog (status, current file, Back/Cancel and start buttons; on a running instrument Cancel sends SIGTERM to the run, which kills rsync and writes the result `cancelled`; only on the host that runs it); started syncs run detached (`start_new_session=True`)
    - Key bindings: s start, l log, e events, a acknowledge, m mute, q quit
 
 6. **realtimedata.py** - Real-time status fetcher
@@ -86,7 +86,7 @@ File naming convention: `<instrument_name>@<site_code>.json` (e.g., `visss1_lead
 **Error handling**:
 - Connection failures: Sends Mattermost notification with traceback (per-run, until armed)
 - Zero-byte transfers: Sends Mattermost notification with rsync output (per-run, until armed)
-- Error kinds in the status: `connection`, `rsync_failed`, `partial`, `no_new_data`, `locked`, `remote_dir_missing`
+- Error kinds in the status: `connection`, `rsync_failed`, `partial`, `no_new_data`, `locked`, `remote_dir_missing`, `cancelled` (SIGTERM; alerts ignore it)
 - A remote day folder that does not exist yet shortly after midnight is not an error
 
 **Directory structure syncing**:

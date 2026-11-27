@@ -38,6 +38,7 @@ if [ "$1" = "--version" ]; then
 fi
 [ -n "$FAKE_RSYNC_CALLS" ] && echo "$*" >> "$FAKE_RSYNC_CALLS"
 [ -n "$FAKE_RSYNC_ERROR" ] && echo "$FAKE_RSYNC_ERROR" >&2
+[ -n "$FAKE_RSYNC_SLEEP" ] && sleep "$FAKE_RSYNC_SLEEP"
 for name in $FAKE_RSYNC_FILES; do echo "FILE $name"; done
 echo "Total transferred file size: ${FAKE_RSYNC_BYTES:-1,234} bytes"
 exit "${FAKE_RSYNC_EXIT:-0}"
