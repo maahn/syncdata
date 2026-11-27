@@ -231,16 +231,16 @@ Every sync and realtime fetch writes its status to `state/<instrument>.json`, an
 Run it on the server via ssh (`pip install -e .` first, then `syncdata-tui` — bare `syncdata` in a terminal opens it too). It reads only `state/` every 1.5 s and never syncs itself:
 
 ```
-syncdata   läuft: 2   Störungen: 1   letzter Cron: 13:04 (11 min)
-INSTRUMENT            STATUS     QUELLE  AKTUELL / ZULETZT      DATEN VOR
-visss2_leader_data    läuft      cron    2026/11/05  142 MB     3 min
-visss3_leader_data    Verb.err.  cron    seit 14 h              14 h
-─ Störungen ──────────────────────────────────────────────
-hyy :2204/:2205  Connection refused  seit 23:10  5 Instr.  gemeldet
-[s] Sync starten  [l] Log  [e] Ereignisse  [a] bestätigen  [m] stumm  [q] Ende
+syncdata   running: 2   disturbances: 1   last cron: 13:04 (11 min)
+INSTRUMENT            STATUS      SOURCE  CURRENT / LAST         DATA AGE
+visss2_leader_data    running     cron    2026/11/05  142 MB     3 min
+visss3_leader_data    conn. error cron    for 14 h               14 h
+─ Disturbances ───────────────────────────────────────────
+hyy :2204/:2205  Connection refused  for 23 h  5 instr.  reported
+[s] Start sync  [l] Log  [e] Events  [a] Acknowledge  [m] Mute  [q] Quit
 ```
 
-A click on an instrument opens a dialog with the status, the last error and start buttons ("letzte 3 Tage" / "letzte 2 Monate"). Syncs started from the GUI run detached and survive closing the GUI; the output goes to `logs/hand_<instrument>.log`.
+A click on an instrument opens a dialog with the status, the last error and start buttons ("last 3 days" / "last 2 months"). Syncs started from the GUI run detached and survive closing the GUI; the output goes to `logs/hand_<instrument>.log`.
 
 ## Global Configuration
 

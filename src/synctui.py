@@ -32,6 +32,10 @@ import syncstate
 import statusview
 
 
+# syncdata.py lives next to this module (src layout), not in the data root
+SRC_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
 def handLogPath(instrument, root=None):
     return os.path.join(
         root or syncstate.ROOT, "logs", "hand_%s.log" % instrument
@@ -54,7 +58,7 @@ def startSync(instrument, extraArgs, root=None, popen=None):
     )
     logFile.flush()
     process = popen(
-        [sys.executable, os.path.join(root, "syncdata.py"), instrument] + list(extraArgs),
+        [sys.executable, os.path.join(SRC_DIR, "syncdata.py"), instrument] + list(extraArgs),
         stdout=logFile,
         stderr=subprocess.STDOUT,
         stdin=subprocess.DEVNULL,
@@ -68,7 +72,7 @@ def startSync(instrument, extraArgs, root=None, popen=None):
 class StartDialog(ModalScreen):
     """Status of one instrument, last error and start buttons."""
 
-    BINDINGS = [("escape", "cancel", "Abbrechen")]
+    BINDINGS = [("escape", "cancel", "Cancel")]
 
     def __init__(self, instrument, raw, running):
         self.instrument = instrument
@@ -82,24 +86,24 @@ class StartDialog(ModalScreen):
             "[b]%s[/b]" % self.instrument,
             "",
             "Status:   %s" % statusview.statusLabel(self.running and raw or raw),
-            "Quelle:   %s" % (raw.get("source") or "-"),
-            "Modus:    %s" % (raw.get("mode") or "-"),
+            "Source:   %s" % (raw.get("source") or "-"),
+            "Mode:     %s" % (raw.get("mode") or "-"),
             "Host:     %s" % (raw.get("hostname") or "-"),
             "Start:    %s" % (raw.get("start") or "-"),
-            "Pfad:     %s" % (raw.get("currentPath") or "-"),
+            "Path:     %s" % (raw.get("currentPath") or "-"),
             "Bytes:    %s" % statusview.humanBytes(raw.get("bytes") or 0),
-            "Ergebnis: %s" % (raw.get("result") or "-"),
+            "Result:   %s" % (raw.get("result") or "-"),
         ]
         if raw.get("error"):
-            lines += ["", "Letzter Fehler:", raw["error"].split("\n")[0][:200]]
+            lines += ["", "Last error:", raw["error"].split("\n")[0][:200]]
         if self.running:
-            lines += ["", "Läuft schon — der Start ist gesperrt."]
+            lines += ["", "Already running — start is disabled."]
         with VerticalScroll(id="startDialog"):
             yield Static("\n".join(lines), id="dialogText")
             with Horizontal(id="dialogButtons"):
-                yield Button("letzte 3 Tage", id="startDays", disabled=self.running)
-                yield Button("letzte 2 Monate", id="startMonths", disabled=self.running)
-                yield Button("Abbrechen", id="cancel")
+                yield Button("last 3 days", id="startDays", disabled=self.running)
+                yield Button("last 2 months", id="startMonths", disabled=self.running)
+                yield Button("Cancel", id="cancel")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "cancel":
@@ -107,12 +111,12 @@ class StartDialog(ModalScreen):
             return
         # re-check: the status may have changed since the dialog opened
         if statusview.isRunning(syncstate.readStatus(self.instrument)):
-            self.app.notify("%s läuft schon" % self.instrument, severity="warning")
+            self.app.notify("%s is already running" % self.instrument, severity="warning")
             self.dismiss(None)
             return
         args = ["--days", "3"] if event.button.id == "startDays" else ["--months", "2"]
         process = startSync(self.instrument, args)
-        self.dismiss("gestartet (PID %i)" % process.pid)
+        self.dismiss("started (PID %i)" % process.pid)
 
     def action_cancel(self) -> None:
         self.dismiss(None)
@@ -121,7 +125,7 @@ class StartDialog(ModalScreen):
 class ViewerScreen(ModalScreen):
     """A scrollable text viewer (log or events)."""
 
-    BINDINGS = [("escape", "cancel", "Zurück"), ("q", "cancel", "Zurück")]
+    BINDINGS = [("escape", "cancel", "Back"), ("q", "cancel", "Back")]
 
     def __init__(self, viewTitle, lines):
         self.viewTitle = viewTitle
@@ -145,14 +149,14 @@ def historyTail(root=None, limit=200):
             f for f in os.listdir(logDir) if f.startswith("syncdata_") and f.endswith(".log")
         )
     except OSError:
-        return ["kein Log gefunden"]
+        return ["no log found"]
     if not files:
-        return ["kein Log gefunden"]
+        return ["no log found"]
     try:
         with open(os.path.join(logDir, files[-1]), errors="replace") as f:
             return [line.rstrip("\n") for line in f][-limit:]
     except OSError:
-        return ["Log konnte nicht gelesen werden"]
+        return ["could not read the log"]
 
 
 def eventLines(limit=100):
@@ -168,7 +172,7 @@ def eventLines(limit=100):
                 event.get("text", "")[:80],
             )
         )
-    return lines or ["keine Ereignisse"]
+    return lines or ["no events"]
 
 
 class SyncTui(App):
@@ -182,12 +186,12 @@ class SyncTui(App):
     #viewer { padding: 1 2; }
     """
     BINDINGS = [
-        ("s", "start", "Sync starten"),
+        ("s", "start", "Start sync"),
         ("l", "log", "Log"),
-        ("e", "events", "Ereignisse"),
-        ("a", "ack", "bestätigen"),
-        ("m", "mute", "stumm"),
-        ("q", "quit", "Ende"),
+        ("e", "events", "Events"),
+        ("a", "ack", "Acknowledge"),
+        ("m", "mute", "Mute"),
+        ("q", "quit", "Quit"),
     ]
 
     def compose(self) -> ComposeResult:
@@ -199,7 +203,7 @@ class SyncTui(App):
     def on_mount(self) -> None:
         table = self.query_one("#instruments", DataTable)
         table.cursor_type = "row"
-        for column in ("INSTRUMENT", "STATUS", "QUELLE", "AKTUELL / ZULETZT", "DATEN VOR"):
+        for column in ("INSTRUMENT", "STATUS", "SOURCE", "CURRENT / LAST", "DATA AGE"):
             table.add_column(column, key=column)
         self.refreshData()
         self.set_interval(1.5, self.refreshData)
@@ -209,12 +213,12 @@ class SyncTui(App):
             view = statusview.build()
         except Exception as err:
             self.query_one("#summary", Static).update(
-                "syncdata   Fehler beim Lesen von state/: %s" % err
+                "syncdata   cannot read state/: %s" % err
             )
             return
         self.query_one("#summary", Static).update(view["summary"])
         self.query_one("#disturbances", Static).update(
-            "\n".join(view["disturbances"]) or "keine Störungen"
+            "\n".join(view["disturbances"]) or "no disturbances"
         )
         table = self.query_one("#instruments", DataTable)
         table.clear()
@@ -237,7 +241,7 @@ class SyncTui(App):
 
     def openStartDialog(self, instrument) -> None:
         if not instrument:
-            self.notify("kein Instrument gewählt", severity="warning")
+            self.notify("no instrument selected", severity="warning")
             return
         raw = syncstate.readStatus(instrument)
         running = statusview.isRunning(raw)
@@ -252,21 +256,21 @@ class SyncTui(App):
         self.openStartDialog(self.selectedInstrument())
 
     def action_log(self) -> None:
-        self.push_screen(ViewerScreen("Letzter Log", historyTail()))
+        self.push_screen(ViewerScreen("Latest log", historyTail()))
 
     def action_events(self) -> None:
-        self.push_screen(ViewerScreen("Ereignisse", eventLines()))
+        self.push_screen(ViewerScreen("Events", eventLines()))
 
     def action_ack(self) -> None:
         count = alerts.acknowledgeAll()
         self.notify(
-            "%i Störung(en) bestätigt" % count if count else "nichts offen"
+            "%i disturbance(s) acknowledged" % count if count else "nothing open"
         )
         self.refreshData()
 
     def action_mute(self) -> None:
         until = alerts.mute()
-        self.notify("stumm bis %s" % until.replace("+00:00", " UTC"))
+        self.notify("muted until %s" % until.replace("+00:00", " UTC"))
         self.refreshData()
 
 

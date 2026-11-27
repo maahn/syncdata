@@ -175,7 +175,7 @@ def testInstrumentModeOnlyFetchesTheSelectedOne(sandbox, monkeypatch, capsys):
     )
     sys.argv = ["realtimedata.py", "inst@site"]
     try:
-        realtimedata.main()
+        realtimedata.cli()
     except SystemExit:
         pass
     assert len(calls) == 1  # only inst@site was fetched
@@ -194,7 +194,32 @@ def testWithoutArgumentsAllInstrumentsAreFetched(sandbox, monkeypatch):
     )
     sys.argv = ["realtimedata.py"]
     try:
-        realtimedata.main()
+        realtimedata.cli()
     except SystemExit:
         pass
     assert len(calls) == 2
+
+
+def testMainIgnoresTheCommandLine(sandbox, monkeypatch):
+    # `syncdata realtime` calls main(None) while argv is ["syncdata", "realtime"]
+    calls = []
+    monkeypatch.setattr(realtimedata, "createSSHClient", fakeClient(calls=calls))
+    patchScp(monkeypatch)
+    instrumentDir = sandbox / "instruments"
+    instrumentDir.mkdir()
+    (instrumentDir / "inst@site.json").write_text(json.dumps(config()))
+    (instrumentDir / "other@site.json").write_text(
+        json.dumps(config(instrument="other@site"))
+    )
+    monkeypatch.setattr(sys, "argv", ["syncdata", "realtime"])
+    realtimedata.main(None)
+    assert len(calls) == 2
+    calls.clear()
+    realtimedata.main("inst@site")
+    assert len(calls) == 1
+
+
+def testMainRejectsAnUnknownInstrument(sandbox):
+    (sandbox / "instruments").mkdir()
+    with pytest.raises(KeyError):
+        realtimedata.main("nope@site")

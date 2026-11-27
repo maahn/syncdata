@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 
 import pytest
 
@@ -72,9 +73,9 @@ def testAppRendersRowsFromStateFiles(sandbox):
         rows = [table.get_row_at(i)[0] for i in range(table.row_count)]
         assert rows == ["inst@site", "other@site"]
         summary = str(app.query_one("#summary").content)
-        assert "läuft: 1" in summary
+        assert "running: 1" in summary
         disturbances = str(app.query_one("#disturbances").content)
-        assert "keine Störungen" in disturbances
+        assert "no disturbances" in disturbances
 
     run(scenario)
 
@@ -97,7 +98,7 @@ def testAppShowsDisturbances(sandbox):
     async def scenario(app, pilot):
         disturbances = str(app.query_one("#disturbances").content)
         assert "host" in disturbances
-        assert "seit" in disturbances
+        assert "for " in disturbances
 
     run(scenario)
 
@@ -166,7 +167,7 @@ def testRunningInstrumentDisablesTheButtons(sandbox):
         assert dialog.query_one("#startDays").disabled is True
         assert dialog.query_one("#startMonths").disabled is True
         text = str(dialog.query_one("#dialogText").content)
-        assert "Läuft schon" in text
+        assert "Already running" in text
 
     run(scenario)
 
@@ -273,5 +274,6 @@ def testStartSyncRunsDetached(sandbox, monkeypatch):
     assert process.pid == 4242
     assert calls["kwargs"]["start_new_session"] is True  # survives closing the GUI
     assert calls["args"][-3:] == ["inst@site", "--days", "3"]
+    assert os.path.isfile(calls["args"][-4])  # the script exists (src layout)
     log = (sandbox / "logs" / "hand_inst@site.log").read_text()
     assert "### START" in log

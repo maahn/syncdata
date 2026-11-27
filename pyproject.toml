@@ -27,7 +27,7 @@ Repository = "https://github.com/maahn/syncdata"
 syncdata = "syncdata:main"
 syncdata-tui = "synctui:main"
 syncdata-alerts = "alerts:main"
-syncdata-realtime = "realtimedata:main"
+syncdata-realtime = "realtimedata:cli"
 
 [tool.setuptools]
 # src layout: the importable code lives in src/, the data (config.json,

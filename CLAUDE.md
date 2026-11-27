@@ -13,8 +13,8 @@ This is an automated rsync-based synchronization tool for scientific instrument 
 1. **syncdata.py** - Main synchronization engine
    - Uses rsync over SSH to pull data from remote servers
    - Supports monthly sync (last 2 months) and daily sync (last 3 days); a single instrument can choose its range with `--days N` / `--months N`
-   - Bare `syncdata` in an interactive terminal opens the terminal GUI; with piped output it prints help and the instrument list
-   - `syncdata realtime [instrument]` delegates to realtimedata.py
+   - Bare `syncdata` in an interactive terminal (stdin and stdout) opens the terminal GUI; with piped output it prints help and the instrument list
+   - `syncdata realtime [instrument]` delegates to `realtimedata.main(instrument)` before the history log and the instrument load (no sync run); the console script `syncdata-realtime` uses `realtimedata.cli()`, which reads the command line
    - Implements file locking to prevent concurrent syncs of same instrument
    - Writes the run status of every run to `state/` (via syncstate.py)
    - Posts failure notifications to Mattermost (per-run messages, replaced by the endpoint alerts once armed)
@@ -132,7 +132,12 @@ syncdata-realtime
 # Fetch real-time status from specific instrument
 syncdata-realtime visss1_leader_data@icn
 
-# List available instruments
+# Fetch real-time status via the main command
+syncdata realtime
+syncdata realtime visss1_leader_data@icn
+
+# Bare syncdata: opens the terminal GUI in an interactive terminal,
+# lists the instruments when stdout/stdin is not a terminal (cron, pipes)
 syncdata
 ```
 

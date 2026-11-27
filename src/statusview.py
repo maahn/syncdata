@@ -53,25 +53,25 @@ def statusLabel(status, now=None):
     if not status:
         return "-"
     if status.get("running") and not syncstate.heartbeatFresh(status, now):
-        return "abgebrochen"
+        return "aborted"
     if isRunning(status, now):
-        return "läuft"
+        return "running"
     result = status.get("result")
     return {
         "ok": "ok",
-        "connection": "Verb.err.",
-        "rsync_failed": "Fehler",
-        "partial": "teilw.",
-        "no_new_data": "keine Daten",
-        "locked": "belegt",
-        "remote_dir_missing": "kein Ordner",
+        "connection": "conn. error",
+        "rsync_failed": "error",
+        "partial": "partial",
+        "no_new_data": "no data",
+        "locked": "locked",
+        "remote_dir_missing": "no folder",
     }.get(result, "-")
 
 
 def currentLabel(status, now=None):
-    """The AKTUELL / ZULETZT column: what runs, or what happened last."""
+    """The CURRENT / LAST column: what runs, or what happened last."""
     if not status:
-        return "noch nie gelaufen"
+        return "never ran"
     if isRunning(status, now):
         path = status.get("currentPath") or ""
         parts = [part for part in os.path.normpath(path).split("/") if part]
@@ -86,8 +86,8 @@ def currentLabel(status, now=None):
         return "-"
     age = humanDuration((now - finishedAt).total_seconds())
     if status.get("result") in ("connection", "rsync_failed", "partial"):
-        return "seit %s" % age
-    return "vor %s" % age
+        return "for %s" % age
+    return "%s ago" % age
 
 
 def disturbanceLines(alertState, configs, now=None):
@@ -110,7 +110,7 @@ def disturbanceLines(alertState, configs, now=None):
         instruments = alerts.instrumentsOnEndpoints(configs, endpoints)
         label = alerts.endpointLabel(endpoints[0], instruments)
         ports = "/".join(":%s" % endpoint.rsplit(":", 1)[1] for endpoint in endpoints)
-        reason = entries[0][1].get("lastReason") or "unbekannt"
+        reason = entries[0][1].get("lastReason") or "unknown"
         reason = reason.split("\n")[0][:40]
         openedAt = min(
             syncstate.parseIso(entry.get("openedAt"))
@@ -120,14 +120,14 @@ def disturbanceLines(alertState, configs, now=None):
         since = humanDuration((now - openedAt).total_seconds())
         acknowledged = all(entry.get("acknowledged") for endpoint, entry in entries)
         lines.append(
-            "%s %s  %s  seit %s  %i Instr.  %s"
+            "%s %s  %s  for %s  %i instr.  %s"
             % (
                 label,
                 ports,
                 reason,
                 since,
                 len(instruments),
-                "bestätigt" if acknowledged else "gemeldet",
+                "acknowledged" if acknowledged else "reported",
             )
         )
     return lines
@@ -177,14 +177,14 @@ def build(configs=None, now=None):
         )
 
     disturbances = disturbanceLines(alertState, configs, now)
-    summary = "syncdata   läuft: %i   Störungen: %i   letzter Cron: %s" % (
+    summary = "syncdata   running: %i   disturbances: %i   last cron: %s" % (
         running,
         len(disturbances),
         lastCron,
     )
     mutedUntil = alertState.get("mutedUntil")
     if mutedUntil and syncstate.parseIso(mutedUntil) > now:
-        summary += "   stumm bis %s" % mutedUntil.replace("+00:00", " UTC")
+        summary += "   muted until %s" % mutedUntil.replace("+00:00", " UTC")
 
     return {
         "summary": summary,

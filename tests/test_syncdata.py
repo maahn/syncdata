@@ -524,11 +524,34 @@ def testBareSyncdataOpensTheTui(sandbox, runMain, monkeypatch):
     fake = types.SimpleNamespace(main=lambda: opened.append(True))
     monkeypatch.setitem(sys.modules, "synctui", fake)
     # pytest removes sys.__stdout__, hence raising=False
-    monkeypatch.setattr(
-        sys, "__stdout__", types.SimpleNamespace(isatty=lambda: True), raising=False
-    )
+    tty = types.SimpleNamespace(isatty=lambda: True)
+    monkeypatch.setattr(sys, "__stdout__", tty, raising=False)
+    monkeypatch.setattr(sys, "__stdin__", tty, raising=False)
     runMain()
     assert opened == [True]
+
+
+def testBareSyncdataNeedsStdinTooAndGuiErrorsExitNonZero(
+    sandbox, runMain, monkeypatch, capsys
+):
+    import types
+
+    def crash():
+        raise RuntimeError("boom")
+
+    monkeypatch.setitem(sys.modules, "synctui", types.SimpleNamespace(main=crash))
+    tty = types.SimpleNamespace(isatty=lambda: True)
+    monkeypatch.setattr(sys, "__stdout__", tty, raising=False)
+    monkeypatch.setattr(
+        sys, "__stdin__", types.SimpleNamespace(isatty=lambda: False), raising=False
+    )
+    with pytest.raises(SystemExit):  # stdin is no terminal: the list is printed
+        runMain()
+    assert "instruments:" in capsys.readouterr().out
+    monkeypatch.setattr(sys, "__stdin__", tty, raising=False)
+    with pytest.raises(SystemExit) as exc:  # the GUI crashes: exit code 1
+        runMain()
+    assert exc.value.code == 1
 
 
 def testBareSyncdataWithoutTerminalListsInstruments(sandbox, runMain, capsys):
@@ -548,6 +571,22 @@ def testRealtimeSubcommandDelegates(sandbox, runMain, monkeypatch):
     runMain("realtime", "testinst@site")
     runMain("realtime")
     assert calls == ["testinst@site", None]
+    # no sync run: no history log is opened
+    assert not glob.glob(str(sandbox / "logs" / "syncdata_*.log"))
+
+
+def testRealtimeSubcommandUnknownInstrumentExitsNonZero(
+    sandbox, runMain, monkeypatch
+):
+    import types
+
+    def main(instrument):
+        raise KeyError("Did not find instrument %s" % instrument)
+
+    monkeypatch.setitem(sys.modules, "realtimedata", types.SimpleNamespace(main=main))
+    with pytest.raises(SystemExit) as exc:
+        runMain("realtime", "nope@site")
+    assert exc.value.code == 1
 
 
 @pytest.mark.parametrize("code, ok", [(0, True)])

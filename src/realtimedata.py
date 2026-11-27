@@ -115,10 +115,6 @@ def main(instrument=None):
     # so tests can patch it.
     instrumentDict = syncdata.loadInstruments("%s/instruments" % ROOT)
 
-    # explicit argument (from syncdata realtime) wins; else the command line
-    if instrument is None and len(sys.argv) > 1:
-        instrument = sys.argv[1]
-
     instruments = "all"
     if instrument is not None:
         if instrument not in instrumentDict.keys():
@@ -140,5 +136,10 @@ def main(instrument=None):
     # os.system("rsync -av /path/to/quicklooks user@host:/path/to/public_html/")
 
 
+def cli():
+    """Entry point for the syncdata-realtime console script."""
+    main(sys.argv[1] if len(sys.argv) > 1 else None)
+
+
 if __name__ == "__main__":
-    main()
+    cli()

@@ -696,22 +696,47 @@ def statusMode():
     sys.exit(1 if view["disturbances"] else 0)
 
 
-def _terminalStdout():
-    """True when stdout is a real terminal (bare `syncdata` opens the GUI)."""
+def _interactiveTerminal():
+    """True when stdin and stdout are a real terminal (bare `syncdata` opens the GUI)."""
     try:
-        return sys.__stdout__ is not None and sys.__stdout__.isatty()
+        return (
+            sys.__stdout__ is not None
+            and sys.__stdout__.isatty()
+            and sys.__stdin__ is not None
+            and sys.__stdin__.isatty()
+        )
     except (AttributeError, ValueError):
         return False
 
 
 @logger.catch
 def main():
-    if len(sys.argv) <= 1 and _terminalStdout():
+    if len(sys.argv) <= 1 and _interactiveTerminal():
         # interactive use: bare `syncdata` opens the terminal GUI
         import synctui
 
-        synctui.main()
+        try:
+            synctui.main()
+        except Exception as err:
+            print("terminal GUI failed: %s" % err, file=sys.stderr)
+            sys.exit(1)
         return
+    # status and realtime run before the history log and the instrument load:
+    # they are no sync runs, and realtimedata loads the instruments itself
+    if len(sys.argv) > 1 and sys.argv[1] == "status":
+        statusMode()
+
+    if len(sys.argv) > 1 and sys.argv[1] == "realtime":
+        # delegate to the realtime fetcher; its status source stays "realtime"
+        import realtimedata
+
+        try:
+            realtimedata.main(sys.argv[2] if len(sys.argv) > 2 else None)
+        except KeyError as err:
+            print(err, file=sys.stderr)
+            sys.exit(1)
+        return
+
     setupHistoryLog()
     instrumentDir = "%s/instruments" % ROOT
     instrumentDict = loadInstruments(instrumentDir)
@@ -746,16 +771,6 @@ def main():
         for key in sorted(instrumentDict.keys()):
             print(key)
         sys.exit()
-
-    if sys.argv[1] == "status":
-        statusMode()
-
-    if sys.argv[1] == "realtime":
-        # delegate to the realtime fetcher; its status source stays "realtime"
-        import realtimedata
-
-        realtimedata.main(sys.argv[2] if len(sys.argv) > 2 else None)
-        return
 
     hourNow = datetime.datetime.now().hour
     instruments = "all"
