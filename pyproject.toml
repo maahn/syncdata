@@ -17,10 +17,8 @@ dependencies = [
     "loguru",
     "paramiko",
     "scp",
+    "textual",
 ]
-
-[project.optional-dependencies]
-gui = ["textual"]
 
 [project.urls]
 Repository = "https://github.com/maahn/syncdata"

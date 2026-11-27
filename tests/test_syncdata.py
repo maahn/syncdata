@@ -1,6 +1,7 @@
 import datetime
 import glob
 import os
+import sys
 import time
 
 import pytest
@@ -512,6 +513,41 @@ def testUnknownOptionIsRejected(instrument, writeInstruments, runMain, tmp_path)
     runMain("testinst@site", "--weeks", "3")
     calls = (tmp_path / "rsync_calls.txt")
     assert not calls.exists() or calls.read_text() == ""
+
+
+# ------------------------------------------------------------------- bare/GUI
+def testBareSyncdataOpensTheTui(sandbox, runMain, monkeypatch):
+    # bare `syncdata` in an interactive terminal opens the terminal GUI
+    import types
+
+    opened = []
+    fake = types.SimpleNamespace(main=lambda: opened.append(True))
+    monkeypatch.setitem(sys.modules, "synctui", fake)
+    # pytest removes sys.__stdout__, hence raising=False
+    monkeypatch.setattr(
+        sys, "__stdout__", types.SimpleNamespace(isatty=lambda: True), raising=False
+    )
+    runMain()
+    assert opened == [True]
+
+
+def testBareSyncdataWithoutTerminalListsInstruments(sandbox, runMain, capsys):
+    # cron / pipes / CI: no TTY, so the instrument list stays
+    with pytest.raises(SystemExit):
+        runMain()
+    assert "instruments:" in capsys.readouterr().out
+
+
+def testRealtimeSubcommandDelegates(sandbox, runMain, monkeypatch):
+    # `syncdata realtime [instrument]` hands the instrument over
+    import types
+
+    calls = []
+    fake = types.SimpleNamespace(main=lambda instrument: calls.append(instrument))
+    monkeypatch.setitem(sys.modules, "realtimedata", fake)
+    runMain("realtime", "testinst@site")
+    runMain("realtime")
+    assert calls == ["testinst@site", None]
 
 
 @pytest.mark.parametrize("code, ok", [(0, True)])

@@ -15,7 +15,7 @@ This tool synchronizes data from various VISSS (Video In Situ Snowfall Sensor) i
   - `loguru`
   - `paramiko` (for realtimedata.py)
   - `scp` (for realtimedata.py)
-  - `textual` (optional, for the terminal GUI `synctui.py`)
+  - `textual` (for the terminal GUI)
 
 Install dependencies:
 ```bash
@@ -30,7 +30,6 @@ checkout root. The modules find the data directory by searching upwards for
 Install the package with all dependencies and short commands (editable):
 ```bash
 pip install -e .          # in the syncdata directory
-pip install -e .[gui]     # additionally pulls in textual for the terminal GUI
 ```
 This provides the console scripts `syncdata`, `syncdata-tui`, `syncdata-alerts`
 and `syncdata-realtime`. They resolve `config.json`, `instruments/` and
@@ -59,8 +58,13 @@ syncdata cron
 # Print the current state without the GUI (exit 0 ok, 1 disturbance, 2 no data)
 syncdata status
 
-# Terminal GUI (reads only state/, never syncs itself)
+# Terminal GUI (reads only state/, never syncs itself);
+# bare `syncdata` in a terminal opens it too
 syncdata-tui
+
+# Fetch the realtime data of all instruments (or of one)
+syncdata realtime
+syncdata realtime <instrument_name>
 
 # Endpoint alerts - evaluate once (called from cron or after sync runs)
 syncdata-alerts
@@ -224,7 +228,7 @@ Every sync and realtime fetch writes its status to `state/<instrument>.json`, an
 
 ## Terminal GUI (synctui.py)
 
-Run it on the server via ssh (`pip install -e .[gui]` first, then `syncdata-tui`). It reads only `state/` every 1.5 s and never syncs itself:
+Run it on the server via ssh (`pip install -e .` first, then `syncdata-tui` — bare `syncdata` in a terminal opens it too). It reads only `state/` every 1.5 s and never syncs itself:
 
 ```
 syncdata   läuft: 2   Störungen: 1   letzter Cron: 13:04 (11 min)

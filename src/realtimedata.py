@@ -109,19 +109,24 @@ def getRealtimeData(inst, kwargs):
     return 0 if result == "ok" else 1
 
 
-def main():
+def main(instrument=None):
+    """Fetch realtime data: all instruments, or one (syncdata realtime <inst>)."""
     # loadInstruments is shared with syncdata.py; ROOT stays a module global
     # so tests can patch it.
     instrumentDict = syncdata.loadInstruments("%s/instruments" % ROOT)
 
+    # explicit argument (from syncdata realtime) wins; else the command line
+    if instrument is None and len(sys.argv) > 1:
+        instrument = sys.argv[1]
+
     instruments = "all"
-    if len(sys.argv) > 1:
-        instruments = sys.argv[1]
-        if instruments not in instrumentDict.keys():
+    if instrument is not None:
+        if instrument not in instrumentDict.keys():
             raise KeyError(
                 "Did not find instrument %s, use %s"
-                % (instruments, list(instrumentDict.keys()))
+                % (instrument, list(instrumentDict.keys()))
             )
+        instruments = instrument
 
     for inst, kwargs in list(instrumentDict.items()):
         if instruments != "all" and instruments != inst:

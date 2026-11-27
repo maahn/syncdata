@@ -3,7 +3,7 @@
 
 """Terminal GUI for syncdata. Reads only state/ — it never syncs itself.
 
-Run it on the server via ssh (with the package installed):
+Opens with bare `syncdata` in an interactive terminal, or explicitly:
 
     syncdata-tui
     # or from the checkout without installing:
@@ -24,7 +24,7 @@ try:
     from textual.screen import ModalScreen
     from textual.widgets import Button, DataTable, Footer, Static
 except ImportError:
-    print("synctui needs textual: pip install textual")
+    print("the terminal GUI needs textual: pip install textual")
     sys.exit(1)
 
 import alerts

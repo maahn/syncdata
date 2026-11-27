@@ -13,6 +13,8 @@ This is an automated rsync-based synchronization tool for scientific instrument 
 1. **syncdata.py** - Main synchronization engine
    - Uses rsync over SSH to pull data from remote servers
    - Supports monthly sync (last 2 months) and daily sync (last 3 days); a single instrument can choose its range with `--days N` / `--months N`
+   - Bare `syncdata` in an interactive terminal opens the terminal GUI; with piped output it prints help and the instrument list
+   - `syncdata realtime [instrument]` delegates to realtimedata.py
    - Implements file locking to prevent concurrent syncs of same instrument
    - Writes the run status of every run to `state/` (via syncstate.py)
    - Posts failure notifications to Mattermost (per-run messages, replaced by the endpoint alerts once armed)
@@ -41,6 +43,7 @@ This is an automated rsync-based synchronization tool for scientific instrument 
    - Key bindings: s start, l log, e events, a acknowledge, m mute, q quit
 
 6. **realtimedata.py** - Real-time status fetcher
+   - Runs standalone (`syncdata-realtime`, own 10-min cron) or via `syncdata realtime [instrument]`
    - Uses SCP (via paramiko) to fetch status files and reports
    - Writes its run status to `state/` like a data sync does (source "realtime"), so the GUI shows the fetch
    - Loads the instrument configs via the shared `syncdata.loadInstruments` (unreadable ones are reported and skipped); keeps its own `ROOT` module global
@@ -139,7 +142,7 @@ syncdata
 pip install requests filelock loguru paramiko scp textual
 ```
 
-Or install the package: `pip install -e .` (add `.[gui]` for textual). The src
+Or install the package: `pip install -e .`. The src
 layout puts the importable code in `src/`; `pyproject.toml` defines the console
 scripts `syncdata`, `syncdata-tui`, `syncdata-alerts` and `syncdata-realtime`.
 Keep it editable: `findRoot()` in syncstate.py searches upwards from the

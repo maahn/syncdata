@@ -696,14 +696,28 @@ def statusMode():
     sys.exit(1 if view["disturbances"] else 0)
 
 
+def _terminalStdout():
+    """True when stdout is a real terminal (bare `syncdata` opens the GUI)."""
+    try:
+        return sys.__stdout__ is not None and sys.__stdout__.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
 @logger.catch
 def main():
+    if len(sys.argv) <= 1 and _terminalStdout():
+        # interactive use: bare `syncdata` opens the terminal GUI
+        import synctui
+
+        synctui.main()
+        return
     setupHistoryLog()
     instrumentDir = "%s/instruments" % ROOT
     instrumentDict = loadInstruments(instrumentDir)
 
     if len(sys.argv) <= 1:
-        print("use python syncdata.py hourly|daily|cron|status|instrument [--days N] [--months N]")
+        print("use: syncdata hourly|daily|cron|status|instrument [--days N] [--months N]")
         print(
             "in hourly mode, the "
             + str(daysAgo)
@@ -725,7 +739,9 @@ def main():
         )
         print("in status mode, the current state is printed with an exit code")
         print("  (0 ok, 1 disturbance open, 2 no status data)")
-        print("the terminal GUI lives in synctui.py")
+        print("in realtime mode, the realtime files of all instruments are fetched,")
+        print("  or of the one named (syncdata realtime <instrument>)")
+        print("bare 'syncdata' in a terminal opens the terminal GUI (syncdata-tui)")
         print("instruments: ")
         for key in sorted(instrumentDict.keys()):
             print(key)
@@ -733,6 +749,13 @@ def main():
 
     if sys.argv[1] == "status":
         statusMode()
+
+    if sys.argv[1] == "realtime":
+        # delegate to the realtime fetcher; its status source stays "realtime"
+        import realtimedata
+
+        realtimedata.main(sys.argv[2] if len(sys.argv) > 2 else None)
+        return
 
     hourNow = datetime.datetime.now().hour
     instruments = "all"
