@@ -57,7 +57,7 @@ def startSync(instrument, extraArgs, root=None, popen=None):
     logFile = open(logPath, "a")
     logFile.write(
         "### START %s: syncdata.py %s %s\n"
-        % (syncstate.utcNow().strftime("%Y-%m-%d %H:%M:%S"), instrument, " ".join(extraArgs))
+        % (syncstate.localTime(syncstate.utcNow()), instrument, " ".join(extraArgs))
     )
     logFile.flush()
     process = popen(
@@ -127,7 +127,8 @@ class StartDialog(CloseOnce, ModalScreen):
                 "Source:   %s" % (raw.get("source") or "-"),
                 "Mode:     %s" % (raw.get("mode") or "-"),
                 "Host:     %s" % (raw.get("hostname") or "-"),
-                "Start:    %s" % (raw.get("start") or "-"),
+                "Start:    %s" % syncstate.localTime(raw.get("start")),
+                "Finished: %s" % syncstate.localTime(raw.get("finished")),
                 "Path:     %s" % (raw.get("currentPath") or "-"),
                 "File:     %s" % (raw.get("currentFile") or "-"),
                 "Bytes:    %s" % statusview.humanBytes(raw.get("bytes") or 0),
@@ -218,7 +219,7 @@ class ViewerScreen(CloseOnce, ModalScreen):
 
 def formatEvent(event):
     return "%s  %-24s %s  %s" % (
-        event.get("time", "")[:19].replace("T", " "),
+        syncstate.localTime(event.get("time")),
         event.get("instrument") or "-",
         event.get("kind", ""),
         event.get("text", "")[:80],
@@ -238,10 +239,25 @@ def instrumentEvents(instrument, limit=8):
 def handLogTail(instrument, root=None, limit=8):
     """The last lines of the log of syncs started from the GUI."""
     try:
-        with open(handLogPath(instrument, root), errors="replace") as f:
-            return [line.rstrip("\n")[:160] for line in f][-limit:]
+        return [line[:160] for line in tailLines(handLogPath(instrument, root), limit)]
     except OSError:
         return []
+
+
+def tailLines(path, limit, chunk=256 * 1024):
+    """The last lines of a file, read from the end (history logs get big)."""
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        size = f.tell()
+        f.seek(max(0, size - chunk))
+        data = f.read().decode("utf-8", "replace")
+    lines = data.split("\n")
+    if size > chunk:
+        lines = lines[1:]  # the first line may be cut in half
+    lines = [line.rstrip("\r") for line in lines]
+    while lines and not lines[-1]:
+        lines.pop()
+    return lines[-limit:]
 
 
 def historyTail(root=None, limit=200):
@@ -257,8 +273,7 @@ def historyTail(root=None, limit=200):
     if not files:
         return ["no log found"]
     try:
-        with open(os.path.join(logDir, files[-1]), errors="replace") as f:
-            return [line.rstrip("\n") for line in f][-limit:]
+        return tailLines(os.path.join(logDir, files[-1]), limit)
     except OSError:
         return ["could not read the log"]
 
@@ -311,12 +326,31 @@ class SyncTui(App):
         self.refreshData()
         self.set_interval(1.5, self.refreshData)
 
+    _refreshing = False
+
     def refreshData(self) -> None:
+        """Read state/ in a thread (it lives on NFS), show it when done.
+
+        Nothing is read while a dialog or the log viewer is open: the main
+        screen is hidden anyway, and the GUI stays responsive for Back.
+        """
+        if self._refreshing or len(self.screen_stack) > 1:
+            return
+        self._refreshing = True
+        self.run_worker(self._loadView, thread=True, group="refresh")
+
+    def _loadView(self) -> None:
         try:
-            view = statusview.build()
+            view, error = statusview.build(), None
         except Exception as err:
+            view, error = None, err
+        self.call_from_thread(self.showView, view, error)
+
+    def showView(self, view, error) -> None:
+        self._refreshing = False
+        if error is not None:
             self.query_one("#summary", Static).update(
-                "syncdata   cannot read state/: %s" % err
+                "syncdata   cannot read state/: %s" % error
             )
             return
         self.query_one("#summary", Static).update(
@@ -328,6 +362,11 @@ class SyncTui(App):
             else Text("no disturbances", style="green")
         )
         table = self.query_one("#instruments", DataTable)
+        # keep the cursor on the same instrument although the rows are re-sorted
+        try:
+            selected = self.selectedInstrument()
+        except Exception:
+            selected = None
         table.clear()
         for row in view["rows"]:
             # problems come first (statusview sorts) and are coloured
@@ -340,6 +379,11 @@ class SyncTui(App):
                 row["dataAge"],
                 key=row["instrument"],
             )
+        if selected is not None:
+            try:
+                table.move_cursor(row=table.get_row_index(selected))
+            except Exception:
+                pass
 
     def selectedInstrument(self):
         table = self.query_one("#instruments", DataTable)
@@ -359,16 +403,20 @@ class SyncTui(App):
     def startDialogClosed(self, result) -> None:
         if result:
             self.notify(result)
-        self.refreshData()
+        self.screenClosed()
+
+    def screenClosed(self, result=None) -> None:
+        """A dialog or viewer is gone: show the state right away."""
+        self.call_after_refresh(self.refreshData)
 
     def action_start(self) -> None:
         self.openStartDialog(self.selectedInstrument())
 
     def action_log(self) -> None:
-        self.push_screen(ViewerScreen("Latest log", historyTail()))
+        self.push_screen(ViewerScreen("Latest log", historyTail()), self.screenClosed)
 
     def action_events(self) -> None:
-        self.push_screen(ViewerScreen("Events", eventLines()))
+        self.push_screen(ViewerScreen("Events", eventLines()), self.screenClosed)
 
     def action_ack(self) -> None:
         count = alerts.acknowledgeAll()
@@ -379,7 +427,7 @@ class SyncTui(App):
 
     def action_mute(self) -> None:
         until = alerts.mute()
-        self.notify("muted until %s" % until.replace("+00:00", " UTC"))
+        self.notify("muted until %s" % syncstate.localTime(until, "%d.%m. %H:%M"))
         self.refreshData()
 
 

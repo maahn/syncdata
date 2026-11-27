@@ -736,3 +736,25 @@ def testStatusviewFlagsASilentCronAndAPileUp(sandbox):
     assert any(line.startswith("cron: no cron run for 5 h") for line in view["disturbances"])
     assert any("6 instruments failing at once" in line for line in view["disturbances"])
     assert {row["severity"] for row in view["rows"]} == {"error"}
+
+
+def testStatusviewCachesTheConfigsUntilTheDirectoryChanges(sandbox, monkeypatch):
+    import json as jsonlib
+
+    import statusview
+
+    statusview._configCache.update(key=None, at=0.0, configs={})
+    directory = sandbox / "instruments"
+    directory.mkdir(exist_ok=True)
+    (directory / "a@site.json").write_text(jsonlib.dumps({"instrument": "a@site"}))
+    loads = []
+    real = statusview.syncdata_loadInstruments
+    monkeypatch.setattr(
+        statusview, "syncdata_loadInstruments", lambda: loads.append(1) or real()
+    )
+    assert set(statusview._loadConfigs()) == {"a@site"}
+    statusview._loadConfigs()
+    assert len(loads) == 1  # the second call came from the cache
+    (directory / "b@site.json").write_text(jsonlib.dumps({"instrument": "b@site"}))
+    assert set(statusview._loadConfigs()) == {"a@site", "b@site"}
+    assert len(loads) == 2

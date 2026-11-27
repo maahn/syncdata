@@ -240,7 +240,7 @@ visss2_leader_data    running      cron    2026/11/05  142 MB  f_0042.jpg    3 m
 [s] Start sync  [l] Log  [e] Events  [a] Silence reminders  [m] Mute  [q] Quit
 ```
 
-Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. A click on an instrument opens a dialog with the status, the file currently being transferred, the last error, start buttons, a Back button and, for a running sync, a "Cancel sync" button that stops it (result "cancelled", only on the host the sync runs on) ("last 3 days" / "last 2 months"). Syncs started from the GUI run detached and survive closing the GUI; the output goes to `logs/hand_<instrument>.log`.
+Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. All times are shown in the local time zone of the machine. A click on an instrument opens a dialog with the status, the file currently being transferred, the last error, start buttons, a Back button and, for a running sync, a "Cancel sync" button that stops it (result "cancelled", only on the host the sync runs on) ("last 3 days" / "last 2 months"). Syncs started from the GUI run detached and survive closing the GUI; the output goes to `logs/hand_<instrument>.log`.
 
 ## Global Configuration
 

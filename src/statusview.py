@@ -8,6 +8,7 @@ GUI and vice versa. Reads only state/, it never syncs and never locks.
 """
 
 import os
+import time
 
 import alerts
 import syncstate
@@ -202,7 +203,7 @@ def build(configs=None, now=None):
         lastCron = "-"
     else:
         lastCron = "%s (%s)" % (
-            lastCronAt.strftime("%H:%M"),
+            syncstate.localTime(lastCronAt, "%H:%M"),
             humanDuration((now - lastCronAt).total_seconds()),
         )
 
@@ -222,7 +223,7 @@ def build(configs=None, now=None):
     )
     mutedUntil = alertState.get("mutedUntil")
     if mutedUntil and syncstate.parseIso(mutedUntil) > now:
-        summary += "   muted until %s" % mutedUntil.replace("+00:00", " UTC")
+        summary += "   muted until %s" % syncstate.localTime(mutedUntil, "%d.%m. %H:%M")
 
     return {
         "summary": summary,
@@ -237,11 +238,30 @@ def build(configs=None, now=None):
     }
 
 
+_configCache = {"key": None, "at": 0.0, "configs": {}}
+CONFIG_CACHE_SECONDS = 30
+
+
 def _loadConfigs():
+    """The instrument configs, cached for a while: the GUI asks every 1.5 s
+    and the files live on NFS. A new or removed file changes the directory
+    mtime and drops the cache at once."""
+    import syncdata
+
+    directory = "%s/instruments" % syncdata.ROOT
     try:
-        return syncdata_loadInstruments()
+        key = (directory, os.stat(directory).st_mtime_ns)
+    except OSError:
+        key = (directory, None)
+    now = time.monotonic()
+    if _configCache["key"] == key and now - _configCache["at"] < CONFIG_CACHE_SECONDS:
+        return _configCache["configs"]
+    try:
+        configs = syncdata_loadInstruments()
     except Exception:
         return {}
+    _configCache.update(key=key, at=now, configs=configs)
+    return configs
 
 
 def syncdata_loadInstruments():

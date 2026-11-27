@@ -35,12 +35,20 @@ def status(**overrides):
     return base
 
 
+async def settle(app, pilot):
+    """Wait until the background read of state/ is shown."""
+    await pilot.pause()
+    await app.workers.wait_for_complete()
+    await pilot.pause()
+
+
 def run(scenario):
     """Run an async scenario with the app and pilot, return its result."""
 
     async def main():
         app = synctui.SyncTui()
         async with app.run_test(size=SIZE) as pilot:
+            await settle(app, pilot)  # the first read runs in a thread
             return await scenario(app, pilot)
 
     return asyncio.run(main())
@@ -336,6 +344,82 @@ def testDialogShowsEventsAndTheHandLog(sandbox):
         assert "Recent events:" in text and "partial, 12 bytes" in text
         assert "ok, 1 bytes" not in text  # only this instrument's events
         assert "something happened" in text
+
+    run(scenario)
+
+
+def testTimesAreLocalAndWithoutFractions(sandbox, monkeypatch):
+    import time
+
+    monkeypatch.setenv("TZ", "Europe/Berlin")
+    time.tzset()
+    try:
+        syncstate.writeStatus(
+            "inst@site",
+            status(start="2026-11-27T10:00:00.123456+00:00", finished="2026-11-27T10:05:09.999999+00:00"),
+        )
+        syncstate.appendEvent("sync_done", "inst@site", "ok")
+
+        async def scenario(app, pilot):
+            await pilot.click("#instruments", offset=(10, 1))
+            text = str(app.screen.query_one("#dialogText").content)
+            assert "Start:    2026-11-27 11:00:00" in text  # CET, not UTC
+            assert "Finished: 2026-11-27 11:05:09" in text
+            assert ".123" not in text and "+00:00" not in text
+
+        run(scenario)
+        assert syncstate.localTime("2026-07-01T10:00:00+00:00") == "2026-07-01 12:00:00"  # CEST
+        assert syncstate.localTime(None) == "-"
+        assert syncstate.localTime("2026-11-27T10:00:00") == "2026-11-27 11:00:00"  # naive = UTC
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def testTailLinesReadsFromTheEnd(tmp_path):
+    path = tmp_path / "big.log"
+    path.write_text("".join("line %i\n" % i for i in range(100000)))
+    lines = synctui.tailLines(str(path), 3)
+    assert lines == ["line 99997", "line 99998", "line 99999"]
+    small = tmp_path / "small.log"
+    small.write_text("a\nb\n")
+    assert synctui.tailLines(str(small), 10) == ["a", "b"]
+
+
+def testNothingIsReadWhileAScreenIsOpen(sandbox, monkeypatch):
+    syncstate.writeStatus("inst@site", status())
+    reads = []
+    real = synctui.statusview.build
+    monkeypatch.setattr(synctui.statusview, "build", lambda *a, **k: reads.append(1) or real(*a, **k))
+
+    async def scenario(app, pilot):
+        await pilot.press("l")
+        await pilot.pause()
+        before = len(reads)
+        app.refreshData()
+        app.refreshData()
+        await app.workers.wait_for_complete()
+        assert len(reads) == before  # the viewer is open: no read
+        await pilot.click("#back")
+        await settle(app, pilot)
+        assert len(reads) == before + 1  # shown right after Back
+
+    run(scenario)
+
+
+def testCursorStaysOnTheSameInstrument(sandbox):
+    syncstate.writeStatus("a@site", status())
+    syncstate.writeStatus("b@site", status())
+    syncstate.writeStatus("c@site", status())
+
+    async def scenario(app, pilot):
+        await pilot.press("down", "down")
+        assert app.selectedInstrument() == "c@site"
+        # c fails: the sort moves it to the top, the cursor follows it
+        syncstate.writeStatus("c@site", status(result="rsync_failed"))
+        app.refreshData()
+        await settle(app, pilot)
+        assert app.selectedInstrument() == "c@site"
 
     run(scenario)
 

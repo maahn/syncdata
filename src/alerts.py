@@ -337,7 +337,7 @@ def checkNoData(state, configs, statuses, now):
                 state,
                 "no_data",
                 "%s without new data for %s (last data %s)"
-                % (instrument, humanDuration(age), status.get("lastDataAt")),
+                % (instrument, humanDuration(age), syncstate.localTime(status.get("lastDataAt"))),
                 config.get("channel", ""),
                 now,
                 dryRun=state.get("dryRun", True),
@@ -367,7 +367,7 @@ def checkHanging(state, configs, statuses, now):
                 state,
                 "hanging",
                 "%s running for %s, possibly hanging (started %s)"
-                % (instrument, humanDuration(age), status.get("start")),
+                % (instrument, humanDuration(age), syncstate.localTime(status.get("start"))),
                 configs.get(instrument, {}).get("channel", ""),
                 now,
                 dryRun=state.get("dryRun", True),
@@ -411,7 +411,7 @@ def cronProblem(statuses, now):
         return False, None
     return True, "no cron run for %s (last start %s)" % (
         humanDuration(age),
-        last.strftime("%d.%m. %H:%M UTC"),
+        syncstate.localTime(last, "%d.%m. %H:%M %Z"),
     )
 
 
@@ -795,7 +795,7 @@ def overviewText(now=None):
 
     problems = bool(view["disturbances"])
     lines = [
-        "syncdata overview %s" % now.strftime("%d.%m. %H:%M UTC"),
+        "syncdata overview %s" % syncstate.localTime(now, "%d.%m. %H:%M %Z"),
         "%i instruments: %s" % (len(view["rows"]), counts or "-"),
     ]
     lines += ["Disturbance: %s" % line for line in view["disturbances"]]

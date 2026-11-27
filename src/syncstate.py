@@ -89,6 +89,19 @@ def parseIso(text):
         return None
 
 
+def localTime(value, fmt="%Y-%m-%d %H:%M:%S"):
+    """An ISO string or aware datetime in the local time zone, no fractions.
+
+    "-" when there is nothing usable. Naive values count as UTC.
+    """
+    when = parseIso(value) if isinstance(value, str) else value
+    if when is None:
+        return "-"
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    return when.astimezone().strftime(fmt)
+
+
 def heartbeatAge(status, now=None):
     """Seconds since the heartbeat of a status, or None when unknown."""
     if not status:
