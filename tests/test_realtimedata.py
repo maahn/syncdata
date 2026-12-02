@@ -237,3 +237,19 @@ def testMainRejectsAnUnknownInstrument(sandbox):
     (sandbox / "instruments").mkdir()
     with pytest.raises(KeyError):
         realtimedata.main("nope@site")
+
+
+def testAllModeSkipsDeactivatedInstruments(sandbox, monkeypatch):
+    calls = []
+    monkeypatch.setattr(realtimedata, "createSSHClient", fakeClient(calls=calls))
+    patchScp(monkeypatch)
+    instrumentDir = sandbox / "instruments"
+    instrumentDir.mkdir()
+    (instrumentDir / "inst@site.json").write_text(json.dumps(config()))
+    (instrumentDir / "other@site.json").write_text(json.dumps(config(instrument="other@site")))
+    syncstate.setDisabled("inst@site", True)
+    realtimedata.main()
+    assert len(calls) == 1  # only other@site
+    calls.clear()
+    realtimedata.main("inst@site")  # naming it still fetches
+    assert len(calls) == 1

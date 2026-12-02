@@ -216,6 +216,13 @@ def detailText(instrument):
         )
     text = Text()
     text.append("%s\n" % instrument, style="bold")
+    paused = syncstate.disabledInstruments().get(instrument)
+    if paused is not None:
+        text.append(
+            "Cron:     OUT of the cron syncs since %s - only manual syncs run; "
+            "[c] puts it back\n" % syncstate.localTime((paused or {}).get("since")),
+            style="magenta",
+        )
     if not raw:
         text.append(
             "Status:   never ran\n\n"
@@ -271,6 +278,7 @@ REALTIME_STYLES = {
 }
 
 SEVERITY_STYLES = {
+    "paused": "magenta",
     "error": "bold red",
     "warn": "yellow",
     "never": "dim",
@@ -293,6 +301,7 @@ class SyncTui(App):
         ("S", "start_months", "Sync 2 months"),
         ("F", "start_all", "Sync ALL data"),
         ("x", "stop", "Stop sync"),
+        ("c", "cron", "Cron on/off"),
         ("l", "log", "Log"),
         ("e", "events", "Events"),
         ("q", "quit", "Quit"),
@@ -361,7 +370,8 @@ class SyncTui(App):
             # problems come first (statusview sorts) and are coloured
             style = SEVERITY_STYLES[row["severity"]]
             table.add_row(
-                row["instrument"],
+                # a deactivated instrument is magenta all along the row
+                Text(row["instrument"], style=style) if row["disabled"] else row["instrument"],
                 Text(row["status"], style=style),
                 Text(row["realtime"], style=REALTIME_STYLES[row["realtimeKind"]]),
                 row["source"],
@@ -447,6 +457,24 @@ class SyncTui(App):
     def action_start_all(self) -> None:
         """The complete remote tree of the selected instrument (can take hours)."""
         self.startSelected(["--all"])
+
+    def action_cron(self) -> None:
+        """Take the selected instrument out of the automatic syncs, or back in."""
+        try:
+            instrument = self.selectedInstrument()
+        except Exception:
+            self.notify("no instrument selected", severity="warning")
+            return
+        now = instrument not in syncstate.disabledInstruments()
+        syncstate.setDisabled(instrument, now)
+        self.notify(
+            "%s is out of the cron syncs now (manual syncs still work); [c] puts it back"
+            % instrument
+            if now
+            else "%s is back in the cron syncs" % instrument
+        )
+        self.refreshData()
+        self.refreshDetail()
 
     def action_stop(self) -> None:
         try:

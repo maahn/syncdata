@@ -852,3 +852,126 @@ def testRealtimeLabelCoversTheStates(sandbox):
     assert (text, kind) == ("fetch failed (file 3 h old)", "error")
     running = {"running": True, "heartbeat": now.isoformat()}
     assert statusview.realtimeLabel(config, running, now) == ("fetching", "running")
+
+
+# ----------------------------------------------------------- deactivated (cron off)
+
+
+def twoInstrumentsOnDisk(instrument, writeInstruments, tmp_path):
+    other = dict(instrument, instrument="other@site", localPath=str(tmp_path / "data2"))
+    writeInstruments(instrument, other)
+    return other
+
+
+def rsyncCalls(tmp_path):
+    path = tmp_path / "rsync_calls.txt"
+    return path.read_text().splitlines() if path.exists() else []
+
+
+def testDeactivatedInstrumentSkipsTheCronAndAllModes(
+    instrument, writeInstruments, runMain, tmp_path
+):
+    twoInstrumentsOnDisk(instrument, writeInstruments, tmp_path)
+    syncstate.setDisabled("testinst@site", True)
+    for mode in ("cron", "hourly", "daily"):
+        (tmp_path / "rsync_calls.txt").write_text("")
+        runMain(mode)
+        calls = rsyncCalls(tmp_path)
+        assert calls, mode  # the other instrument still ran
+        assert not any(str(tmp_path / "data") + "/" in call for call in calls), mode
+        assert any("data2" in call for call in calls), mode
+
+
+def testDeactivatedInstrumentStillSyncsByHand(
+    instrument, writeInstruments, runMain, tmp_path
+):
+    twoInstrumentsOnDisk(instrument, writeInstruments, tmp_path)
+    syncstate.setDisabled("testinst@site", True)
+    runMain("testinst@site", "--days", "1")
+    calls = rsyncCalls(tmp_path)
+    assert calls and all("/data/" in call for call in calls)
+    assert runStatus()["result"] == "ok"
+    # and it is back in the cron when re-enabled
+    syncstate.setDisabled("testinst@site", False)
+    (tmp_path / "rsync_calls.txt").write_text("")
+    runMain("hourly")
+    assert any("/data/" in call for call in rsyncCalls(tmp_path))
+
+
+def testDisabledFileSurvivesGarbage(sandbox):
+    (sandbox / "state").mkdir(exist_ok=True)
+    (sandbox / "state" / "disabled.json").write_text("not json")
+    assert syncstate.disabledInstruments() == {}
+    assert syncstate.setDisabled("a@site", True) is True
+    assert "a@site" in syncstate.disabledInstruments()
+    assert syncstate.setDisabled("a@site", False) is False
+
+
+def testStatusviewHidesInstrumentsWithoutAJsonAndMarksPausedOnes(sandbox):
+    import statusview
+
+    now = syncstate.utcNow().isoformat()
+    for name in ("a@site", "b@site", "gone@site"):
+        syncstate.writeStatus(
+            name, {"result": "ok", "running": False, "finished": now, "heartbeat": now, "source": "cron", "start": now}
+        )
+    configs = {"a@site": {}, "b@site": {}}
+    syncstate.setDisabled("b@site", True)
+    view = statusview.build(configs=configs)
+    assert [row["instrument"] for row in view["rows"]] == ["a@site", "b@site"]  # gone@site is hidden
+    paused = view["rows"][1]
+    assert paused["status"] == "paused" and paused["severity"] == "paused" and paused["disabled"]
+    # without any JSON all statuses are shown (nothing readable at all)
+    assert len(statusview.build(configs={})["rows"]) == 3
+
+
+def testPausedInstrumentIsSortedLastAndNeverRaisesAlarms(sandbox):
+    import alerts
+    import statusview
+
+    old = (syncstate.utcNow() - datetime.timedelta(hours=1)).isoformat()
+    failing = {"result": "rsync_failed", "running": False, "finished": old, "heartbeat": old, "start": old, "source": "cron"}
+    syncstate.writeStatus("a@site", dict(failing))
+    syncstate.writeStatus("b@site", dict(failing))
+    syncstate.setDisabled("a@site", True)
+    view = statusview.build(configs={"a@site": {}, "b@site": {}})
+    assert [row["instrument"] for row in view["rows"]] == ["b@site", "a@site"]
+    # pile-up counts only active instruments with a JSON
+    syncdata.CONFIG["alertsBulkThreshold"] = 2
+    try:
+        assert not any("failing at once" in line for line in view["disturbances"])
+    finally:
+        syncdata.CONFIG.pop("alertsBulkThreshold", None)
+
+
+def testEvaluateIgnoresDeactivatedInstrumentsAndClosesUnusedEndpoints(
+    sandbox, instrument, writeInstruments, posts, monkeypatch
+):
+    import alerts
+
+    monkeypatch.setitem(syncdata.CONFIG, "alertsDryRun", False)
+    writeInstruments(instrument)
+    configs = syncdata.loadInstruments("%s/instruments" % syncdata.ROOT)
+    old = syncstate.utcNow().isoformat()
+    for i in range(2):  # two failed runs open the disturbance
+        syncstate.writeStatus(
+            "testinst@site",
+            {"result": "rsync_failed", "running": False, "finished": "k%i" % i,
+             "heartbeat": old, "start": old, "source": "cron"},
+        )
+        alerts.evaluate(configs)
+    state = alerts.loadState()
+    endpoint = "host.invalid:2200"
+    assert state["endpoints"][endpoint]["open"] is True
+    sent = len(posts)
+
+    syncstate.setDisabled("testinst@site", True)
+    syncstate.writeStatus(
+        "testinst@site",
+        {"result": "rsync_failed", "running": False, "finished": "k9",
+         "heartbeat": old, "start": old, "source": "cron"},
+    )
+    alerts.evaluate(configs)
+    state = alerts.loadState()
+    assert state["endpoints"][endpoint]["open"] is False  # nobody active uses it
+    assert len(posts) == sent  # closed silently: no resolve message either

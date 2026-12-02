@@ -599,3 +599,50 @@ def testNoAcknowledgeOrMuteKeys(sandbox):
         assert "MUTED" not in str(app.query_one("#summary").content)
 
     run(scenario)
+
+
+def testCronKeyDeactivatesAndReactivates(sandbox):
+    import json
+
+    directory = sandbox / "instruments"
+    directory.mkdir(exist_ok=True)
+    for name in ("a@site", "b@site"):
+        (directory / ("%s.json" % name)).write_text(json.dumps({"instrument": name}))
+        syncstate.writeStatus(name, status())
+    syncstate.writeStatus("gone@site", status())  # no JSON: not listed
+
+    async def scenario(app, pilot):
+        table = app.query_one("#instruments")
+        assert [table.get_row_at(i)[0] for i in range(table.row_count)] == ["a@site", "b@site"]
+        await pilot.press("c")
+        await settle(app, pilot)
+        assert "a@site" in syncstate.disabledInstruments()
+        first = table.get_row_at(table.get_row_index("a@site"))
+        assert str(first[1]) == "paused" and first[1].style == "magenta"
+        assert first[0].style == "magenta"  # the name is coloured too
+        assert "OUT of the cron syncs" in detail(app)
+        # paused rows sit at the end; manual sync still works for them
+        assert [str(table.get_row_at(i)[0]) for i in range(table.row_count)] == ["b@site", "a@site"]
+        await pilot.press("c")
+        await settle(app, pilot)
+        assert syncstate.disabledInstruments() == {}
+
+    run(scenario)
+
+
+def testPausedInstrumentCanStillBeStartedByHand(sandbox, monkeypatch):
+    import json
+
+    directory = sandbox / "instruments"
+    directory.mkdir(exist_ok=True)
+    (directory / "a@site.json").write_text(json.dumps({"instrument": "a@site"}))
+    syncstate.writeStatus("a@site", status())
+    syncstate.setDisabled("a@site", True)
+    processes = startedProcesses(monkeypatch)
+
+    async def scenario(app, pilot):
+        await pilot.press("s")
+        await pilot.pause()
+        assert processes[0][-3:] == ["a@site", "--days", "3"]
+
+    run(scenario)

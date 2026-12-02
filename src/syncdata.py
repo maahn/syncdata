@@ -955,8 +955,15 @@ def main():
             logfiles.append(l)
         evaluateAlerts({inst: instrumentDict[inst]})
 
+    # temporarily deactivated instruments (GUI [c]) skip every automatic run
+    # (cron, and daily/hourly for all); naming one still syncs it by hand
+    disabled = syncstate.disabledInstruments()
+
     if mode == "cron":
         for inst, kwargs in list(instrumentDict.items()):
+            if inst in disabled:
+                print("Skipped (deactivated)", inst)
+                continue
             assert type(kwargs["hoursForMonthSync"]) == list
             assert type(kwargs["hoursForDaySync"]) == list
             print(
@@ -979,12 +986,18 @@ def main():
         for inst, kwargs in list(instrumentDict.items()):
             if instruments != "all" and instruments != inst:
                 continue
+            if instruments == "all" and inst in disabled:
+                print("Skipped (deactivated)", inst)
+                continue
             print(inst)
             runOne(runner, span, inst, kwargs)
 
     elif mode == "hourly":
         for inst, kwargs in list(instrumentDict.items()):
             if instruments != "all" and instruments != inst:
+                continue
+            if instruments == "all" and inst in disabled:
+                print("Skipped (deactivated)", inst)
                 continue
             print(inst)
             runOne(daySync, daysAgo, inst, kwargs)

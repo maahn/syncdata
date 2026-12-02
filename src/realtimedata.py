@@ -126,9 +126,12 @@ def main(instrument=None):
             )
         instruments = instrument
 
+    disabled = syncstate.disabledInstruments()
     for inst, kwargs in list(instrumentDict.items()):
         if instruments != "all" and instruments != inst:
             continue
+        if instruments == "all" and inst in disabled:
+            continue  # deactivated in the GUI; naming it still fetches
         if ("realtimeFiles" in kwargs.keys()) or ("realtimeReport" in kwargs.keys()):
             print("*" * 80)
             print(inst)

@@ -405,7 +405,7 @@ def cronProblem(statuses, now):
     )
 
 
-def bulkProblem(statuses):
+def bulkProblem(statuses, configs=None):
     """(piledUp, text, instruments): many instruments failing at once.
 
     Counts all statuses: sync runs evaluate with just their own instrument.
@@ -416,7 +416,8 @@ def bulkProblem(statuses):
     failing = {
         instrument: status.get("result")
         for instrument, status in sorted(statuses.items())
-        if status.get("result") in FAILURE_RESULTS
+        if (not configs or instrument in configs)  # no JSON, no instrument
+        and status.get("result") in FAILURE_RESULTS
         and not (status.get("running") and syncstate.heartbeatFresh(status))
     }
     if threshold <= 0 or len(failing) < threshold:
@@ -466,7 +467,7 @@ def checkCron(state, configs, statuses, now):
 
 def checkBulk(state, configs, statuses, now):
     """One summary message when many instruments fail at once."""
-    piledUp, text, names = bulkProblem(statuses)
+    piledUp, text, names = bulkProblem(statuses, configs)
     _singleAlarm(
         state, "bulk", piledUp, now, overviewChannel(configs), "bulk", text,
         "failures are down to %i instruments" % len(names),
@@ -598,23 +599,39 @@ def realtimeOutcomes(configs, realtimeStatuses, now):
 
 
 def evaluate(configs=None, now=None):
-    """Evaluate everything once. Called after sync runs or by its own cron."""
+    """Evaluate everything once. Called after sync runs or by its own cron.
+
+    Instruments that are deactivated in the GUI (state/disabled.json) are
+    left out: no outcomes, no alarms. An open disturbance whose endpoint is
+    used by no active instrument any more is closed silently.
+    """
     now = now or syncstate.utcNow()
     state = loadState()
     state["dryRun"] = not syncdata.alertsArmed()
+    disabled = syncstate.disabledInstruments()
     if configs is None:
         configs = syncdata.loadInstruments("%s/instruments" % syncdata.ROOT)
-    statuses = syncstate.allStatuses()
     # a sync run evaluates with just its own instrument; the messages that
     # belong to no instrument need the channels of all of them
-    allConfigs = (
-        syncdata.loadInstruments("%s/instruments" % syncdata.ROOT) or configs
-    )
-    realtimeStatuses = syncstate.allRealtimeStatuses()
+    loaded = syncdata.loadInstruments("%s/instruments" % syncdata.ROOT)
+    allConfigs = {name: cfg for name, cfg in (loaded or configs).items() if name not in disabled}
+    configs = {name: cfg for name, cfg in configs.items() if name not in disabled}
+    statuses = {
+        name: status
+        for name, status in syncstate.allStatuses().items()
+        if name not in disabled
+    }
+    realtimeStatuses = {
+        name: status
+        for name, status in syncstate.allRealtimeStatuses().items()
+        if name not in disabled
+    }
     outcomes = outcomesFromStatuses(configs, statuses, now) + realtimeOutcomes(
         configs, realtimeStatuses, now
     )
     applyOutcomes(state, outcomes, now, configs)
+    if loaded:
+        closeUnusedEndpoints(state, allConfigs)
     sendDueMessages(state, configs, now)
     checkNoData(state, configs, statuses, now)
     checkRealtimeAge(state, configs, statuses, now, realtimeStatuses=realtimeStatuses)
@@ -623,6 +640,26 @@ def evaluate(configs=None, now=None):
     checkBulk(state, allConfigs, statuses, now)
     saveState(state)
     return state
+
+
+def closeUnusedEndpoints(state, activeConfigs):
+    """Close (silently) the open disturbances of endpoints that no active
+    instrument uses: all its instruments are deactivated or their JSON is
+    gone. Nobody is left to report a recovery."""
+    used = set()
+    for config in activeConfigs.values():
+        try:
+            used |= set(configEndpoints(config))
+        except KeyError:
+            continue
+    for endpoint, entry in state["endpoints"].items():
+        if entry["open"] and endpoint not in used:
+            entry.update(
+                open=False,
+                consecutiveFailures=0,
+                consecutiveSuccesses=0,
+                lastMessageAt=None,
+            )
 
 
 # --------------------------------------------------------------------- replay

@@ -165,6 +165,35 @@ def readStatus(instrument):
         return None
 
 
+def disabledPath():
+    return os.path.join(stateDir(), "disabled.json")
+
+
+def disabledInstruments():
+    """The instruments taken out of the automatic (cron) syncs, by name.
+
+    Manual syncs still work. Unreadable or missing file: none are disabled.
+    """
+    try:
+        with open(disabledPath()) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def setDisabled(instrument, disabled):
+    """Take an instrument out of the cron syncs, or put it back. Returns the
+    new state of that instrument (True = disabled)."""
+    data = disabledInstruments()
+    if disabled:
+        data[instrument] = {"since": utcNow().isoformat(), "hostname": socket.gethostname()}
+    else:
+        data.pop(instrument, None)
+    writeJson(disabledPath(), data)
+    return instrument in disabledInstruments()
+
+
 def readRealtimeStatus(instrument):
     """The status of the last realtime fetch of one instrument, or None."""
     return readStatus("realtime/%s" % instrument)
@@ -184,7 +213,7 @@ def allRealtimeStatuses():
 
 
 def allStatuses():
-    """Read every instrument status. alerts.json is not a status.
+    """Read every instrument status. alerts.json and disabled.json are not.
 
     Files that cannot be read (for example a delayed write seen over NFS)
     are skipped; the GUI has to cope with that anyway.
@@ -192,7 +221,7 @@ def allStatuses():
     statuses = {}
     for path in glob.glob(os.path.join(stateDir(), "*.json")):
         instrument = os.path.splitext(os.path.basename(path))[0]
-        if instrument == "alerts":
+        if instrument in ("alerts", "disabled"):  # not instrument statuses
             continue
         try:
             with open(path) as f:

@@ -71,7 +71,14 @@ def statusLabel(status, now=None):
 
 
 # how a row is sorted and coloured: problems first, then what needs a look
-SEVERITY_ORDER = {"error": 0, "warn": 1, "never": 2, "running": 3, "ok": 4}
+SEVERITY_ORDER = {
+    "error": 0,
+    "warn": 1,
+    "never": 2,
+    "running": 3,
+    "ok": 4,
+    "paused": 5,  # deactivated instruments sit at the end
+}
 
 
 def severity(status, now=None):
@@ -211,18 +218,25 @@ def build(configs=None, now=None):
     now = now or syncstate.utcNow()
     if configs is None:
         configs = _loadConfigs()
-    statuses = syncstate.allStatuses()
+    # an instrument is its JSON: statuses without one (moved away by hand)
+    # are hidden; without any JSON at all (nothing readable) all are shown
+    statuses = {
+        name: status
+        for name, status in syncstate.allStatuses().items()
+        if not configs or name in configs
+    }
     realtimeStatuses = syncstate.allRealtimeStatuses()
     alertState = alerts.loadState()
+    disabled = syncstate.disabledInstruments()
 
     rows = []
     running = 0
     lastCronAt = None
-    for instrument in sorted(set(statuses) | set(configs)):
+    for instrument in sorted(configs or statuses):
         status = statuses.get(instrument)
         if isRunning(status, now):
             running += 1
-        if status and status.get("source") == "cron":
+        if status and status.get("source") == "cron" and instrument not in disabled:
             startedAt = syncstate.parseIso(status.get("start"))
             if startedAt and (lastCronAt is None or startedAt > lastCronAt):
                 lastCronAt = startedAt
@@ -234,10 +248,14 @@ def build(configs=None, now=None):
         # a stale or failing realtime fetch lifts a healthy row to a warning
         if rowSeverity in ("ok", "running", "never") and realtimeKind in ("error", "stale"):
             rowSeverity = "warn"
+        isDisabled = instrument in disabled
+        if isDisabled:
+            rowSeverity = "paused"  # out of the cron syncs: only manual ones run
         rows.append(
             {
                 "instrument": instrument,
-                "status": statusLabel(status, now),
+                "disabled": isDisabled,
+                "status": "paused" if isDisabled else statusLabel(status, now),
                 "source": (status or {}).get("source", "-"),
                 "current": currentLabel(status, now),
                 "severity": rowSeverity,
@@ -264,10 +282,13 @@ def build(configs=None, now=None):
 
     disturbances = disturbanceLines(alertState, configs, now)
     # what belongs to no single endpoint: a dead cron and a pile-up of failures
-    cronSilent, cronText = alerts.cronProblem(statuses, now)
+    activeStatuses = {
+        name: status for name, status in statuses.items() if name not in disabled
+    }
+    cronSilent, cronText = alerts.cronProblem(activeStatuses, now)
     if cronSilent:
         disturbances.append("cron: %s" % cronText)
-    piledUp, bulkText, _ = alerts.bulkProblem(statuses)
+    piledUp, bulkText, _ = alerts.bulkProblem(activeStatuses, configs)
     if piledUp:
         disturbances.append("pile-up: %s" % bulkText)
     summary = "syncdata   running: %i   disturbances: %i   last cron: %s%s" % (
