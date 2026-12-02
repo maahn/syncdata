@@ -326,9 +326,10 @@ def build(configs=None, now=None):
     cronSilent, cronText = alerts.cronProblem(activeStatuses, now)
     if cronSilent:
         disturbances.append("cron: %s" % cronText)
-    piledUp, bulkText, _ = alerts.bulkProblem(activeStatuses, configs)
-    if piledUp:
-        disturbances.append("pile-up: %s" % bulkText)
+    for channel, bulkText, _ in alerts.bulkProblems(activeStatuses, configs):
+        disturbances.append(
+            "pile-up%s: %s" % (" (%s)" % channel if channel else "", bulkText)
+        )
     summary = "syncdata   running: %i   disturbances: %i   last cron: %s%s" % (
         running,
         len(disturbances),

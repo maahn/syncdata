@@ -115,6 +115,16 @@ def instrumentsOnEndpoints(configs, endpoints):
     return result
 
 
+def instrumentsByChannel(configs, endpoints):
+    """{channel: instruments} for the instruments on the endpoints, so that
+    a message only names the instruments of the channel it goes to."""
+    groups = {}
+    for instrument in instrumentsOnEndpoints(configs, endpoints):
+        channel = configs[instrument].get("channel", "")
+        groups.setdefault(channel, set()).add(instrument)
+    return groups
+
+
 def channelsOf(configs, endpoints):
     """The Mattermost channels to inform about one of the endpoints."""
     channels = set()
@@ -265,8 +275,8 @@ def sendDueMessages(state, configs, now):
         groups.setdefault(endpoint.rsplit(":", 1)[0], []).append(endpoint)
 
     for host, endpoints in sorted(groups.items()):
-        instruments = instrumentsOnEndpoints(configs, endpoints)
-        label = endpointLabel(endpoints[0], instruments)
+        byChannel = instrumentsByChannel(configs, endpoints) or {"": set()}
+        label = endpointLabel(endpoints[0], instrumentsOnEndpoints(configs, endpoints))
         ports = "/".join(":%s" % endpoint.rsplit(":", 1)[1] for endpoint in endpoints)
         oldest = min(
             syncstate.parseIso(state["endpoints"][endpoint]["openedAt"])
@@ -274,22 +284,24 @@ def sendDueMessages(state, configs, now):
         )
         duration = humanDuration((now - oldest).total_seconds())
         reason = state["endpoints"][endpoints[0]]["lastReason"] or "unknown"
-        text = "%s %s unreachable for %s (%s), %i instruments affected: %s" % (
-            label,
-            ports,
-            duration,
-            reason,
-            len(instruments),
-            ", ".join(sorted(instruments)) or "-",
-        )
-        deliver(
-            state,
-            "open",
-            text,
-            channelsOf(configs, endpoints),
-            now,
-            dryRun=state.get("dryRun", True),
-        )
+        # one message per channel, naming only the instruments of that channel
+        for channel, instruments in sorted(byChannel.items()):
+            text = "%s %s unreachable for %s (%s), %i instruments affected: %s" % (
+                label,
+                ports,
+                duration,
+                reason,
+                len(instruments),
+                ", ".join(sorted(instruments)) or "-",
+            )
+            deliver(
+                state,
+                "open",
+                text,
+                channel,
+                now,
+                dryRun=state.get("dryRun", True),
+            )
         for endpoint in endpoints:
             state["endpoints"][endpoint]["lastMessageAt"] = now.isoformat()
 
@@ -408,15 +420,17 @@ def checkHanging(state, configs, statuses, now):
             entry["lastMessageAt"] = now.isoformat()
 
 
-def overviewChannel(configs):
-    """The channel for messages that belong to no single instrument."""
-    channel = syncdata.CONFIG.get("overviewChannel", "")
-    if channel:
-        return channel
-    for config in configs.values():
-        if config.get("channel", ""):
-            return config["channel"]
-    return ""
+def overviewChannel(configs=None):
+    """The channel for messages that belong to no single instrument: only
+    "overviewChannel" in config.json. There is no guess from the instrument
+    channels any more, so the problems of one site never show up in the
+    channel of another."""
+    return syncdata.CONFIG.get("overviewChannel", "")
+
+
+def allChannels(configs):
+    """Every channel the instruments report to, sorted."""
+    return sorted({c.get("channel", "") for c in configs.values() if c.get("channel", "")})
 
 
 def lastCronStart(statuses):
@@ -448,30 +462,48 @@ def cronProblem(statuses, now):
     )
 
 
-def bulkProblem(statuses, configs=None):
-    """(piledUp, text, instruments): many instruments failing at once.
+def bulkThreshold():
+    """config.json "alertsBulkThreshold" overrides the 5; 0 switches it off."""
+    return syncdata.CONFIG.get("alertsBulkThreshold", BULK_FAILING)
 
-    Counts all statuses: sync runs evaluate with just their own instrument.
 
-    config.json "alertsBulkThreshold" overrides the 5; 0 switches it off.
+def bulkGroups(statuses, configs=None):
+    """The failing instruments, grouped by the Mattermost channel they report
+    to: {channel: [instrument, ...]}.
+
+    A pile-up is counted per channel, so the problems of one site never end up
+    in the channel of another. Counts all statuses (sync runs evaluate with
+    just their own instrument); instruments without a JSON do not exist. An
+    instrument without a channel reports to the overview channel.
     """
-    threshold = syncdata.CONFIG.get("alertsBulkThreshold", BULK_FAILING)
-    failing = {
-        instrument: status.get("result")
-        for instrument, status in sorted(statuses.items())
-        if (not configs or instrument in configs)  # no JSON, no instrument
-        and status.get("result") in FAILURE_RESULTS + ("no_new_data",)
-        and not (status.get("running") and syncstate.heartbeatFresh(status))
-    }
-    if threshold <= 0 or len(failing) < threshold:
-        return False, None, sorted(failing)
-    names = sorted(failing)
-    shown = ", ".join(names[:10]) + (", ..." if len(names) > 10 else "")
-    return (
-        True,
-        "%i instruments failing at once: %s" % (len(names), shown),
-        names,
-    )
+    groups = {}
+    for instrument, status in sorted(statuses.items()):
+        if configs and instrument not in configs:
+            continue
+        if status.get("result") not in FAILURE_RESULTS + ("no_new_data",):
+            continue
+        if status.get("running") and syncstate.heartbeatFresh(status):
+            continue
+        channel = (configs or {}).get(instrument, {}).get("channel", "") or (
+            overviewChannel() if configs else ""
+        )
+        groups.setdefault(channel, []).append(instrument)
+    return groups
+
+
+def bulkProblems(statuses, configs=None):
+    """[(channel, text, instruments)] for every channel with a pile-up:
+    alertsBulkThreshold or more of its instruments failing at once."""
+    threshold = bulkThreshold()
+    problems = []
+    for channel, names in sorted(bulkGroups(statuses, configs).items()):
+        if threshold <= 0 or len(names) < threshold:
+            continue
+        shown = ", ".join(names[:10]) + (", ..." if len(names) > 10 else "")
+        problems.append(
+            (channel, "%i instruments failing at once: %s" % (len(names), shown), names)
+        )
+    return problems
 
 
 def _singleAlarm(state, key, active, now, channels, kind, text, resolveText):
@@ -543,18 +575,34 @@ def checkCron(state, configs, statuses, now):
     """Alarm when the cron job itself has stopped."""
     silent, text = cronProblem(statuses, now)
     _singleAlarm(
-        state, "cron", silent, now, overviewChannel(configs), "cron", text,
+        # a dead cron concerns every site: the overview channel, or without one
+        # every instrument channel
+        state, "cron", silent, now,
+        [overviewChannel()] if overviewChannel() else allChannels(configs),
+        "cron", text,
         "cron runs again",
     )
 
 
 def checkBulk(state, configs, statuses, now):
-    """One summary message when many instruments fail at once."""
-    piledUp, text, names = bulkProblem(statuses, configs)
-    _singleAlarm(
-        state, "bulk", piledUp, now, overviewChannel(configs), "bulk", text,
-        "failures are down to %i instruments" % len(names),
-    )
+    """One summary message per channel when many of its instruments fail at
+    once. state["bulk"] holds one alarm per channel."""
+    if any(key in state["bulk"] for key in ("open", "openedAt")):
+        state["bulk"] = {}  # the older single alarm: forget it
+    groups = bulkGroups(statuses, configs)
+    pileUps = {channel: text for channel, text, _ in bulkProblems(statuses, configs)}
+    for channel in sorted(set(groups) | set(state["bulk"])):
+        names = groups.get(channel, [])
+        _alarm(
+            state,
+            state["bulk"].setdefault(channel, {}),
+            channel in pileUps,
+            now,
+            channel,
+            "bulk",
+            pileUps.get(channel),
+            "failures are down to %i instruments" % len(names),
+        )
 
 
 def realtimeFileAge(config, now):
@@ -781,10 +829,12 @@ def _evaluate(configs=None, now=None):
     outcomes = outcomesFromStatuses(configs, statuses, now) + realtimeOutcomes(
         configs, realtimeStatuses, now
     )
-    applyOutcomes(state, outcomes, now, configs)
+    # the endpoint messages need all instruments of an endpoint (and their
+    # channels), not only the one that a sync run evaluates with
+    applyOutcomes(state, outcomes, now, allConfigs or configs)
     if loaded:
         closeUnusedEndpoints(state, allConfigs)
-    sendDueMessages(state, configs, now)
+    sendDueMessages(state, allConfigs or configs, now)
     checkData(state, configs, statuses, now)
     checkRealtimeAge(state, configs, statuses, now, realtimeStatuses=realtimeStatuses)
     checkHanging(state, configs, statuses, now)
@@ -991,7 +1041,7 @@ def overview(now=None):
     Everything fine means no message, just a log line. A problem (an open
     disturbance or no new data for a day) sends the overview. In the default
     dry-run nothing is posted, like the alerts. The channel comes from
-    "overviewChannel" in config.json, falling back to the first instrument.
+    "overviewChannel" in config.json; without it the report is only logged.
     """
     now = now or syncstate.utcNow()
     text, configs, problems = overviewText(now)

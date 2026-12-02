@@ -285,7 +285,7 @@ def testNoDataAlarmAlsoForInstrumentsThatNeverHadData(sandbox, posts):
 
 def testNoDataCountsForThePileUp(sandbox):
     statuses = {"i%i@site" % i: status("no_new_data") for i in range(5)}
-    assert alerts.bulkProblem(statuses)[0] is True
+    assert len(alerts.bulkProblems(statuses)) == 1
 
 
 # ------------------------------------------------------------ realtime age
@@ -665,20 +665,22 @@ def testOverviewPostsWhenArmed(sandbox, monkeypatch, posts, capsys):
     writeOverviewFixtures(sandbox)
     _addDisturbance(sandbox)
     monkeypatch.setattr(
-        syncdata, "CONFIG", {"alertsDryRun": False, "mattermostWebhookUrl": "https://x.invalid/hook"}
+        syncdata,
+        "CONFIG",
+        {"alertsDryRun": False, "mattermostWebhookUrl": "https://x.invalid/hook", "overviewChannel": "ops"},
     )
     alerts.overview(now=NOW)
     assert len(posts) == 1
-    assert posts[0]["channel"] == "testchannel"
+    assert posts[0]["channel"] == "ops"
     assert "overview" in posts[0]["text"]
     assert posts[0]["username"] == "syncdata"
 
 
-def testOverviewFallsBackToTheFirstInstrumentChannel(sandbox, capsys, posts):
+def testOverviewNeverGuessesAnInstrumentChannel(sandbox, capsys, posts):
     writeOverviewFixtures(sandbox)
     _addDisturbance(sandbox)
     alerts.overview(now=NOW)
-    assert "[overview dry-run] would send to testchannel" in capsys.readouterr().out
+    assert "[overview dry-run] would send to <no channel>" in capsys.readouterr().out
 
 
 def testOverviewCountsAlertsOfTheLast24h(sandbox):
@@ -770,17 +772,17 @@ def testPileUpOfFailuresSendsOneSummary(sandbox, posts):
 def testPileUpThresholdAndSwitchOff(sandbox, posts, monkeypatch):
     state = armedState()
     monkeypatch.setitem(syncdata.CONFIG, "alertsBulkThreshold", 2)
-    assert alerts.bulkProblem(failingStatuses(2))[0] is True
+    assert len(alerts.bulkProblems(failingStatuses(2))) == 1
     monkeypatch.setitem(syncdata.CONFIG, "alertsBulkThreshold", 0)
-    assert alerts.bulkProblem(failingStatuses(20))[0] is False
+    assert alerts.bulkProblems(failingStatuses(20)) == []
 
 
 def testRunningInstrumentsDoNotCountForThePileUp(sandbox):
     statuses = failingStatuses(6)
     statuses["i0@site"]["running"] = True
     statuses["i0@site"]["heartbeat"] = syncstate.utcNow().isoformat()
-    piledUp, text, names = alerts.bulkProblem(statuses)
-    assert "i0@site" not in names
+    (channel, text, names), = alerts.bulkProblems(statuses)
+    assert "i0@site" not in names and len(names) == 5
 
 
 # ------------------------------------------------------------ reminder interval
@@ -1018,3 +1020,109 @@ def testResendAllReturnsTheCountAndSkipsWhenLocked(sandbox, monkeypatch):
     monkeypatch.setattr(alerts, "LOCK_TIMEOUT", 0.2)
     with FileLock("%s/syncdata.alerts.lock" % syncdata.LOCK_DIR):
         assert alerts.resendAll() is None
+
+
+# ------------------------------------------------------ channels stay apart
+
+
+def siteConfigs(**sites):
+    """{name: config} where sites maps a channel to its instrument names."""
+    return {
+        name: config(channel=channel)
+        for channel, names in sites.items()
+        for name in names
+    }
+
+
+def testPileUpIsCountedAndSentPerChannel(sandbox, posts, monkeypatch):
+    monkeypatch.setitem(syncdata.CONFIG, "alertsBulkThreshold", 3)
+    configs = siteConfigs(visss1=["a1@eri", "a2@eri", "a3@eri"], visss3=["b1@hyy", "b2@hyy"])
+    statuses = {name: status("rsync_failed") for name in configs}
+    state = armedState()
+    alerts.checkBulk(state, configs, statuses, NOW)
+    # five failing in total, but only the visss1 channel reaches the threshold
+    assert [post["channel"] for post in posts] == ["visss1"]
+    assert "3 instruments failing" in posts[0]["text"]
+    assert "b1@hyy" not in posts[0]["text"] and "b2@hyy" not in posts[0]["text"]
+
+    # visss3 fails further: its own pile-up, in its own channel
+    configs.update(siteConfigs(visss3=["b3@hyy"]))
+    statuses = {name: status("rsync_failed") for name in configs}
+    alerts.checkBulk(state, configs, statuses, later(minutes=5))
+    assert sorted(post["channel"] for post in posts) == ["visss1", "visss3"]
+    visss3 = [post for post in posts if post["channel"] == "visss3"][0]
+    assert "3 instruments failing" in visss3["text"] and "a1@eri" not in visss3["text"]
+
+    # visss1 recovers: only its channel hears about it
+    statuses = {name: status("ok") if name.endswith("@eri") else status("rsync_failed") for name in configs}
+    alerts.checkBulk(state, configs, statuses, later(minutes=10))
+    assert posts[-1]["channel"] == "visss1" and posts[-1]["text"].startswith("RESOLVED: ")
+
+
+def testPileUpGuiLinesNameTheChannel(sandbox, monkeypatch):
+    import statusview
+
+    monkeypatch.setitem(syncdata.CONFIG, "alertsBulkThreshold", 2)
+    configs = siteConfigs(visss1=["a1@eri", "a2@eri"])
+    statuses = {name: status("rsync_failed") for name in configs}
+    for name, st in statuses.items():
+        syncstate.writeStatus(name, dict(st, start=NOW.isoformat()))
+    view = statusview.build(configs=configs)
+    assert any(line.startswith("pile-up (visss1): 2 instruments failing") for line in view["disturbances"])
+
+
+def testEndpointMessagesGoPerChannelNamingOnlyItsInstruments(sandbox, posts):
+    # two channels share a host:port (an unusual setup)
+    configs = siteConfigs(visss1=["a1@site"], visss3=["b1@site"])
+    state = armedState()
+    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", False, "1")], NOW)
+    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", False, "2")], later(minutes=5))
+    alerts.sendDueMessages(state, configs, later(minutes=5))
+    byChannel = {post["channel"]: post["text"] for post in posts}
+    assert set(byChannel) == {"visss1", "visss3"}
+    assert "a1@site" in byChannel["visss1"] and "b1@site" not in byChannel["visss1"]
+    assert "b1@site" in byChannel["visss3"] and "a1@site" not in byChannel["visss3"]
+
+
+def testOtherAlarmsStayInTheChannelOfTheirInstrument(sandbox, posts):
+    configs = siteConfigs(visss1=["a1@eri"], visss3=["b1@hyy"])
+    state = armedState()
+    for name in configs:
+        for minute in (60, 120):
+            alerts.checkData(state, {name: configs[name]}, dataRun2(name, "no_new_data", minute), later(minutes=minute))
+    assert sorted(post["channel"] for post in posts) == ["visss1", "visss3"]
+    for post in posts:
+        assert ("a1@eri" in post["text"]) == (post["channel"] == "visss1")
+
+
+def dataRun2(name, result, minutes):
+    when = later(minutes=minutes).isoformat()
+    return {name: status(result, finished=when, heartbeat=when)}
+
+
+def testDeadCronGoesToTheOverviewChannelOrToEveryInstrumentChannel(sandbox, posts, monkeypatch):
+    configs = siteConfigs(visss1=["a1@eri"], visss3=["b1@hyy"])
+    statuses = {"a1@eri": cronStatus(NOW)}
+    state = armedState()
+    alerts.checkCron(state, configs, statuses, later(hours=3))
+    assert sorted(post["channel"] for post in posts) == ["visss1", "visss3"]  # no overview channel
+
+    posts.clear()
+    monkeypatch.setitem(syncdata.CONFIG, "overviewChannel", "ops")
+    state = armedState()
+    alerts.checkCron(state, configs, statuses, later(hours=3))
+    assert [post["channel"] for post in posts] == ["ops"]
+
+
+def testOverviewWithoutAChannelIsOnlyLogged(sandbox, posts, capsys, monkeypatch):
+    monkeypatch.setitem(syncdata.CONFIG, "alertsDryRun", False)
+    old = (syncstate.utcNow() - datetime.timedelta(hours=30)).isoformat()
+    syncstate.writeStatus("a1@eri", {"result": "ok", "running": False, "lastDataAt": old,
+                                     "finished": old, "heartbeat": old, "start": old})
+    (sandbox / "instruments").mkdir(exist_ok=True)
+    cfg = config(channel="visss1")
+    cfg.pop("instrument")
+    (sandbox / "instruments" / "a1@eri.json").write_text(json.dumps(cfg))
+    alerts.overview()
+    assert posts == []  # not guessed from the instrument channels
+    assert "no channel configured" in capsys.readouterr().out

@@ -299,7 +299,7 @@ cp config.json.example config.json
 | `alertsDryRun` | `true` (default): alerts.py only logs what it would send and the per-run messages stay active. `false`: arm the endpoint alerts |
 | `cronMaxAge` | Seconds without any cron run before the cron alarm opens (default `7200`; only when cron statuses exist) |
 | `alertsBulkThreshold` | Number of instruments failing at once that count as a pile-up and send one summary message (default `5`, `0` switches it off) |
-| `overviewChannel` | Mattermost channel for the problem report (`alerts.py --overview`, only sends when something is wrong); falls back to the first instrument channel |
+| `overviewChannel` | Mattermost channel for the problem report (`alerts.py --overview`, only sends when something is wrong); without it the report is only logged. It is also where an instrument without a `channel` reports a pile-up; a dead cron goes to it, or to every instrument channel when it is not set. Everything else stays in the channel of its instrument |
 
 All keys are optional; the file itself is optional.
 
