@@ -674,6 +674,45 @@ def evaluate(configs=None, now=None):
         return None
 
 
+def resetMessages(state):
+    """Forget when the open problems were last announced, so that all of
+    them are due again: the next evaluation sends each one as a new message.
+    For testing the Mattermost side. Returns how many were reset."""
+    count = 0
+
+    def walk(node):
+        nonlocal count
+        if isinstance(node, dict):
+            if node.get("open") and "lastMessageAt" in node:
+                node["lastMessageAt"] = None
+                count += 1
+            for value in node.values():
+                walk(value)
+
+    walk(state)
+    return count
+
+
+def resendAll():
+    """Announce every open problem again, now (GUI [R], `--resend`).
+
+    Clears the "last announced" time of all open problems under the lock and
+    evaluates, so each one goes to Mattermost as a new message. For testing
+    the messages. Returns how many open problems there were, or None when
+    another evaluation held the lock for too long.
+    """
+    lock = FileLock("%s/syncdata.alerts.lock" % syncdata.LOCK_DIR, timeout=LOCK_TIMEOUT)
+    try:
+        with lock:
+            state = loadState()
+            count = resetMessages(state)
+            saveState(state)
+    except Timeout:
+        return None
+    evaluate()  # the lock is free again: the open problems are due now
+    return count
+
+
 def _evaluate(configs=None, now=None):
     """Evaluate everything once. Called after sync runs or by its own cron.
 
@@ -952,12 +991,21 @@ def main():
         action="store_true",
         help="report problems (only sends when something is wrong)",
     )
+    parser.add_argument(
+        "--resend",
+        action="store_true",
+        help="announce every open problem again (for testing the Mattermost messages)",
+    )
     args = parser.parse_args()
     if args.replay:
         replay(args.replay)
         return
     if args.overview:
         overview()
+        return
+    if args.resend:
+        count = resendAll()
+        print("[alerts] open problems announced again: %s" % count)
         return
     evaluate()
 

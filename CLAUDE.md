@@ -32,6 +32,7 @@ This is an automated rsync-based synchronization tool for scientific instrument 
    - A dead cron (no run for `cronMaxAge`, default 2 h) and a pile-up (`alertsBulkThreshold`, default 5, instruments failing at once) are single alarms to the overview channel; they remind every 24 h, resolve with a message
    - 48 h without new data, runs hanging longer than 2 h (`hangMaxHours`, in config.json or per instrument) and realtime files older than 2 h (`realtimeMaxAge` override) are alarms of their own
    - State in `state/alerts.json` so cron runs survive; `evaluate` holds `syncdata.alerts.lock` (a long sync overlaps the alerts cron), an evaluation that cannot get it within 60 s is skipped
+   - `--resend` and the GUI key `R` (`resendAll`) clear the "last announced" time of every open problem (`resetMessages`) and evaluate, so all of them are sent again (for testing)
    - `--replay logs/` simulates the logic on recorded history logs; `--overview` reports problems to Mattermost (only when something is wrong, not daily)
    - Mattermost messages start with `ERROR: ` (problems) or `RESOLVED: ` (the end of a problem), see `deliver`; a busy lock (a long sync still running) sends no message
    - Until `"alertsDryRun": false` is set in config.json, alerts.py only logs what it would send
@@ -44,7 +45,7 @@ This is an automated rsync-based synchronization tool for scientific instrument 
 5. **synctui.py** - Terminal GUI (textual)
    - Reads only `state/` every 1.5 s, never syncs and never locks
    - List on top, detail pane below that follows the cursor and refreshes every 1.5 s (status, current file, whole error, the instrument's recent events, log of GUI-started syncs); the log and events viewers are modal with a Back button
-   - Key bindings: s sync 3 days, S sync 2 months, F sync all data (starts at once, can take hours), x stop (SIGTERM to the run, which kills rsync and writes the result `cancelled`; only on the host that runs it), c cron on/off (`"cronEnabled": false` in the instrument JSON, set by `syncstate.setCronEnabled`, which rewrites the file atomically and keeps key order and indentation, or by hand: skipped by cron/daily/hourly for all and by realtime for all, no alerts, shown magenta "paused" at the end of the list; manual syncs still work), l log, e events, q quit; started syncs run detached (`start_new_session=True`)
+   - Key bindings: s sync 3 days, S sync 2 months, F sync all data (starts at once, can take hours), x stop (SIGTERM to the run, which kills rsync and writes the result `cancelled`; only on the host that runs it), R resend warnings (`alerts.resendAll`, in a worker thread), c cron on/off (`"cronEnabled": false` in the instrument JSON, set by `syncstate.setCronEnabled`, which rewrites the file atomically and keeps key order and indentation, or by hand: skipped by cron/daily/hourly for all and by realtime for all, no alerts, shown magenta "paused" at the end of the list; manual syncs still work), l log, e events, q quit; started syncs run detached (`start_new_session=True`)
    - state/ is read in worker threads (NFS) and not while a viewer is open; the cursor stays on the same instrument when rows are re-sorted
    - An instrument is its JSON: statuses without a file in `instruments/` are hidden (all are shown when no JSON is readable at all)
    - Disturbances sit above the table

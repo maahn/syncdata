@@ -198,6 +198,13 @@ def eventLines(limit=100):
     return lines or ["no events"]
 
 
+def syncdata_alertsDryRun():
+    """True while alerts.py only logs what it would send (config.json)."""
+    import syncdata
+
+    return not syncdata.alertsArmed()
+
+
 def detailText(instrument):
     """Everything about one instrument for the detail pane, as rich text.
 
@@ -323,6 +330,7 @@ class SyncTui(App):
         ("F", "start_all", "Sync ALL data"),
         ("x", "stop", "Stop sync"),
         ("c", "cron", "Cron on/off"),
+        ("R", "resend", "Resend warnings"),
         ("l", "log", "Log"),
         ("e", "events", "Events"),
         ("q", "quit", "Quit"),
@@ -479,6 +487,30 @@ class SyncTui(App):
     def action_start_all(self) -> None:
         """The complete remote tree of the selected instrument (can take hours)."""
         self.startSelected(["--all"])
+
+    def action_resend(self) -> None:
+        """Send every open warning to Mattermost again (a way to test it)."""
+        self.notify("Sending all open warnings to Mattermost again ...")
+        self.run_worker(self._resend, thread=True, group="resend")
+
+    def _resend(self) -> None:
+        try:
+            count = alerts.resendAll()
+        except Exception as err:
+            self.call_from_thread(self.notify, "resend failed: %s" % err, severity="error")
+            return
+        if count is None:
+            message, severity = "Another alert evaluation is running, try again.", "warning"
+        elif count == 0:
+            message, severity = "No open warnings.", "information"
+        elif syncdata_alertsDryRun():
+            message, severity = (
+                "%i open warning(s) logged only: alertsDryRun is on in config.json." % count,
+                "warning",
+            )
+        else:
+            message, severity = "%i open warning(s) sent to Mattermost again." % count, "information"
+        self.call_from_thread(self.notify, message, severity=severity)
 
     def action_cron(self) -> None:
         """Take the selected instrument out of the automatic syncs, or back in."""

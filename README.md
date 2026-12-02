@@ -225,7 +225,7 @@ One disturbance per endpoint (host and port) instead of one message per instrume
 - realtime files that stopped updating are an alarm of their own: newest fetched file older than 2 h (per-instrument override `realtimeMaxAge`, s). Catches frozen sensors that still accept scp connections without producing new files. Resolves on its own when new files arrive
 - the realtime fetches (realtimedata.py) feed the same endpoints
 
-Until `"alertsDryRun": false` is set in `config.json`, messages that would be sent are only printed into the history log. `alerts.py --replay logs/` simulates the new logic on recorded history logs, so the message count can be compared before arming. There are no mute or acknowledge keys: to pause an instrument for a while press `c` in the GUI (no cron syncs, no alerts, manual syncs still work); to remove one that is gone for longer, move its JSON file out of `instruments/` (manually), and it disappears from the GUI; to stop all of them, set `"alertsDryRun": true`; to get fewer reminders, set `alertsReminderHours` (`0` = none).
+`syncdata-alerts --resend` announces every problem that is currently open again (it clears the "last announced" times and evaluates), which is handy for testing the Mattermost messages. Until `"alertsDryRun": false` is set in `config.json`, messages that would be sent are only printed into the history log. `alerts.py --replay logs/` simulates the new logic on recorded history logs, so the message count can be compared before arming. There are no mute or acknowledge keys: to pause an instrument for a while press `c` in the GUI (no cron syncs, no alerts, manual syncs still work); to remove one that is gone for longer, move its JSON file out of `instruments/` (manually), and it disappears from the GUI; to stop all of them, set `"alertsDryRun": true`; to get fewer reminders, set `alertsReminderHours` (`0` = none).
 
 `alerts.py --overview` reports problems to Mattermost - only when something is wrong (an open disturbance or no new data for a day); everything fine means no message.
 
@@ -273,6 +273,7 @@ Problems come first and are coloured (red error, yellow warning, green running);
 |-----|--------|
 | `s` / `S` | Sync the selected instrument: last 3 days / last 2 months |
 | `F` | Sync ALL data of the selected instrument (complete remote tree, can take hours); starts at once |
+| `R` | Resend all open warnings to Mattermost (same as `syncdata-alerts --resend`; with `alertsDryRun` on they are only logged, and the notice says so) |
 | `c` | Take the selected instrument out of the cron syncs, or put it back (it sets or removes `"cronEnabled": false` in the instrument JSON, so an editor works too). A deactivated instrument is shown magenta at the end of the list as "paused", is skipped by `syncdata cron`, `daily`, `hourly` (for all) and `syncdata-realtime` (for all), raises no alerts, and can still be synced by hand (`s`, `S`, `F`, or `syncdata <instrument>`) |
 | `x` | Stop its running sync (result `cancelled`, only on the host the sync runs on) |
 | `l` / `e` | Full history log / events (Back button or Esc closes) |

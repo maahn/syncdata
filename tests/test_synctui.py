@@ -708,3 +708,22 @@ def testPostColumnShowsTheScriptResult(sandbox):
         assert "post: a@site failed: exit code 3: no space left" in summary
 
     run(scenario)
+
+
+def testResendKeyAnnouncesOpenWarningsAgain(sandbox, monkeypatch):
+    syncstate.writeStatus("inst@site", status())
+    state = alerts.loadState()
+    now = syncstate.utcNow().isoformat()
+    state["cron"] = {"open": True, "openedAt": now, "lastMessageAt": now}
+    alerts.saveState(state)
+    calls = []
+    real = alerts.resendAll
+    monkeypatch.setattr(alerts, "resendAll", lambda: calls.append(real()) or calls[-1])
+
+    async def scenario(app, pilot):
+        await pilot.press("R")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+    run(scenario)
+    assert calls == [1]  # one open warning was announced again

@@ -927,3 +927,62 @@ def testHangLimitIsConfigurable(sandbox, capsys, monkeypatch):
     statuses = {"a@site": status("running", running=True, heartbeat=later(hours=3).isoformat(), start=NOW.isoformat())}
     alerts.checkHanging(state, {"a@site": config(hangMaxHours=1)}, statuses, later(hours=3))
     assert "possibly hanging" in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------- resend
+
+
+def testResendAnnouncesEveryOpenProblemAgain(sandbox, posts, monkeypatch):
+    monkeypatch.setitem(syncdata.CONFIG, "alertsDryRun", False)
+    configs = {"a@site": config()}
+    state = armedState()
+    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", False, "1")], NOW)
+    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", False, "2")], later(minutes=5))
+    alerts.sendDueMessages(state, configs, later(minutes=5))
+    alerts.checkPost(state, configs, {"a@site": postStatus("failed")}, later(minutes=6))
+    alerts.saveState(state)
+    assert len(posts) == 2  # announced once each
+    alerts.sendDueMessages(state, configs, later(minutes=7))
+    assert len(posts) == 2  # not again before the reminder interval
+
+    assert alerts.resetMessages(state) == 2  # the open problems that were announced
+    alerts.sendDueMessages(state, configs, later(minutes=8))
+    alerts.checkPost(state, configs, {"a@site": postStatus("failed")}, later(minutes=8))
+    assert len(posts) == 4
+    assert all(post["text"].startswith("ERROR: ") for post in posts)
+
+
+def testResendOptionOfTheCommand(sandbox, posts, monkeypatch, instrument=None):
+    monkeypatch.setitem(syncdata.CONFIG, "alertsDryRun", False)
+    state = alerts.loadState()
+    state["endpoints"]["hyy.invalid:2204"] = {
+        "open": True, "consecutiveFailures": 2, "consecutiveSuccesses": 0,
+        "openedAt": NOW.isoformat(), "lastFailureAt": NOW.isoformat(),
+        "lastReason": "Connection refused", "lastMessageAt": NOW.isoformat(),
+    }
+    alerts.saveState(state)
+    (sandbox / "instruments").mkdir(exist_ok=True)
+    cfg = config()
+    cfg.pop("instrument")
+    (sandbox / "instruments" / "a@site.json").write_text(json.dumps(cfg))
+    monkeypatch.setattr("sys.argv", ["syncdata-alerts", "--resend"])
+    alerts.main()
+    assert any("unreachable" in post["text"] for post in posts)
+
+
+def testResendAllReturnsTheCountAndSkipsWhenLocked(sandbox, monkeypatch):
+    from filelock import FileLock
+
+    state = alerts.loadState()
+    state["endpoints"]["h:22"] = {
+        "open": True, "consecutiveFailures": 2, "consecutiveSuccesses": 0,
+        "openedAt": NOW.isoformat(), "lastFailureAt": NOW.isoformat(),
+        "lastReason": "x", "lastMessageAt": NOW.isoformat(),
+    }
+    state["cron"] = {"open": True, "openedAt": NOW.isoformat(), "lastMessageAt": NOW.isoformat()}
+    state["noData"]["x@site"] = {"open": False, "lastMessageAt": None}
+    alerts.saveState(state)
+    assert alerts.resendAll() == 2  # only the open ones
+    monkeypatch.setattr(alerts, "LOCK_TIMEOUT", 0.2)
+    with FileLock("%s/syncdata.alerts.lock" % syncdata.LOCK_DIR):
+        assert alerts.resendAll() is None
