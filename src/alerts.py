@@ -43,7 +43,7 @@ SUCCESSES_TO_CLOSE = 2  # successful runs in a row before it closes
 REMINDER_HOURS = 24  # remind every 24 h while a disturbance is open
 NO_DATA = 48 * 3600  # s; alarm after 48 h without new data
 HANG = 2 * 3600  # s; a run hanging this long is unusual
-REALTIME_AGE = 2 * 3600  # s; quicklooks older than this are unusual
+REALTIME_AGE = 2 * 3600  # s; realtime files older than this are unusual
 CRON_SILENT = 2 * 3600  # s; no cron run for this long means cron is dead
 BULK_FAILING = 5  # instruments failing at once that count as a pile-up
 
@@ -69,6 +69,7 @@ def loadState():
     state.setdefault("hanging", {})
     state.setdefault("counted", {})
     state.setdefault("cron", {})
+    state.setdefault("post", {})
     state.setdefault("bulk", {})
     return state
 
@@ -432,10 +433,14 @@ def bulkProblem(statuses, configs=None):
 
 
 def _singleAlarm(state, key, active, now, channels, kind, text, resolveText):
-    """One alarm without a subject: opens, reminds every 24 h, resolves.
+    """One alarm without a subject: opens, reminds, resolves."""
+    _alarm(state, state.setdefault(key, {}), active, now, channels, kind, text, resolveText)
 
-    """
-    entry = state.setdefault(key, {})
+
+def _alarm(state, entry, active, now, channels, kind, text, resolveText):
+    """Open an alarm, remind at the reminder interval, resolve with a message.
+
+    entry is the alarm's own record in alerts.json."""
     if active:
         if not entry.get("open"):
             entry.update(open=True, openedAt=now.isoformat(), lastMessageAt=None)
@@ -454,6 +459,42 @@ def _singleAlarm(state, key, active, now, channels, kind, text, resolveText):
             dryRun=state.get("dryRun", True),
         )
         entry.update(open=False, lastMessageAt=None)
+
+
+def postProblem(status):
+    """(failed, text) for the status of one post-processing run."""
+    result = (status or {}).get("result")
+    if result not in ("failed", "timeout"):
+        return False, None
+    lines = ((status or {}).get("error") or result).split("\n")
+    return True, "%s: %s" % (result, lines[0])
+
+
+def checkPost(state, configs, postStatuses, now):
+    """Alarm to the instrument's channel when its post-processing fails.
+
+    Opens at the first failure, reminds at the reminder interval, resolves
+    when a run is ok again. A running script or no status changes nothing.
+    """
+    for instrument, status in sorted(postStatuses.items()):
+        if instrument not in configs:
+            continue
+        if status.get("running"):
+            continue
+        failed, reason = postProblem(status)
+        if not failed and status.get("result") != "ok":
+            continue
+        entry = state["post"].setdefault(instrument, {})
+        _alarm(
+            state,
+            entry,
+            failed,
+            now,
+            configs[instrument].get("channel", ""),
+            "post",
+            "%s post-processing failed (%s)" % (instrument, reason),
+            "%s post-processing works again" % instrument,
+        )
 
 
 def checkCron(state, configs, statuses, now):
@@ -502,7 +543,7 @@ def realtimeFileAge(config, now):
 
 
 def checkRealtimeAge(state, configs, statuses, now, realtimeStatuses=None):
-    """Alarm for realtime quicklooks that stopped updating.
+    """Alarm for realtime files that stopped updating.
 
     Catches instruments that are still reachable but produce no new files: a
     frozen sensor accepts scp without writing new data, so the endpoint
@@ -533,7 +574,7 @@ def checkRealtimeAge(state, configs, statuses, now, realtimeStatuses=None):
                 deliver(
                     state,
                     "realtime_resolve",
-                    "%s new quicklooks again, interrupted for %s"
+                    "%s new realtime files again, interrupted for %s"
                     % (instrument, duration),
                     config.get("channel", ""),
                     now,
@@ -549,7 +590,7 @@ def checkRealtimeAge(state, configs, statuses, now, realtimeStatuses=None):
             deliver(
                 state,
                 "realtime",
-                "%s without new quicklooks for %s (last file %s)"
+                "%s without new realtime files for %s (last file %s)"
                 % (instrument, humanDuration(age), newestPath),
                 config.get("channel", ""),
                 now,
@@ -630,6 +671,11 @@ def evaluate(configs=None, now=None):
         for name, status in syncstate.allRealtimeStatuses().items()
         if name not in disabled
     }
+    postStatuses = {
+        name: status
+        for name, status in syncstate.allPostStatuses().items()
+        if name not in disabled
+    }
     outcomes = outcomesFromStatuses(configs, statuses, now) + realtimeOutcomes(
         configs, realtimeStatuses, now
     )
@@ -640,6 +686,7 @@ def evaluate(configs=None, now=None):
     checkNoData(state, configs, statuses, now)
     checkRealtimeAge(state, configs, statuses, now, realtimeStatuses=realtimeStatuses)
     checkHanging(state, configs, statuses, now)
+    checkPost(state, allConfigs, postStatuses, now)
     checkCron(state, allConfigs, statuses, now)
     checkBulk(state, allConfigs, statuses, now)
     saveState(state)

@@ -208,6 +208,15 @@ def detailText(instrument):
     realtimeText, realtimeKind = statusview.realtimeLabel(
         statusview._loadConfigs().get(instrument), realtimeStatus
     )
+    postStatus = syncstate.readPostStatus(instrument)
+    postText, postKind = statusview.postLabel(
+        statusview._loadConfigs().get(instrument), postStatus
+    )
+    if postKind != "none" and postStatus:
+        postText += "  (%s, %s s)" % (
+            syncstate.localTime(postStatus.get("finished") or postStatus.get("start"), "%H:%M:%S"),
+            postStatus.get("seconds", "?"),
+        )
     if realtimeKind != "none" and realtimeStatus:
         # the last fetch: when, and what went wrong
         realtimeText += "  (fetch %s: %s%s)" % (
@@ -244,6 +253,7 @@ def detailText(instrument):
             ("File", raw.get("currentFile") or "-", ""),
             ("Bytes", statusview.humanBytes(raw.get("bytes") or 0), ""),
             ("Realtime", realtimeText, REALTIME_STYLES[realtimeKind]),
+            ("Post", postText, POST_STYLES[postKind]),
             ("Last file", statusview.lastFileLabel(raw)[0], ""),
             ("File at", syncstate.localTime(raw.get("lastFileAt")), ""),
             ("Last data", syncstate.localTime(raw.get("lastDataAt")), ""),
@@ -252,6 +262,9 @@ def detailText(instrument):
         for name, value, valueStyle in fields:
             text.append("%-10s " % (name + ":"))
             text.append("%s\n" % value, style=valueStyle)
+        if postKind == "error" and postStatus.get("error"):
+            text.append("\nPost-processing error:\n", style="bold red")
+            text.append(postStatus["error"] + "\n", style="red")
         if raw.get("error"):
             text.append("\nLast error:\n", style="bold red")
             text.append("\n".join(raw["error"].split("\n")[:6]) + "\n", style="red")
@@ -267,6 +280,14 @@ def detailText(instrument):
         text.append("\n".join(handLog) + "\n")
     return text
 
+
+POST_STYLES = {
+    "ok": "",
+    "running": "green",
+    "error": "bold red",
+    "never": "dim",
+    "none": "dim",
+}
 
 REALTIME_STYLES = {
     "ok": "",
@@ -318,7 +339,7 @@ class SyncTui(App):
     def on_mount(self) -> None:
         table = self.query_one("#instruments", DataTable)
         table.cursor_type = "row"
-        for column in ("INSTRUMENT", "STATUS", "REALTIME", "SOURCE", "CURRENT / LAST", "LAST FILE"):
+        for column in ("INSTRUMENT", "STATUS", "REALTIME", "POST", "SOURCE", "CURRENT / LAST", "LAST FILE"):
             table.add_column(column, key=column)
         self.refreshData()
         self.set_interval(1.5, self.refreshData)
@@ -374,6 +395,7 @@ class SyncTui(App):
                 Text(row["instrument"], style=style) if row["disabled"] else row["instrument"],
                 Text(row["status"], style=style),
                 Text(row["realtime"], style=REALTIME_STYLES[row["realtimeKind"]]),
+                Text(row["post"], style=POST_STYLES[row["postKind"]]),
                 row["source"],
                 Text(row["current"], style=style),
                 # dim when it came from an earlier sync, not the last one

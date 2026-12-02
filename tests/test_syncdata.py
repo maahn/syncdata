@@ -1004,3 +1004,82 @@ def testEvaluateIgnoresDeactivatedInstrumentsAndClosesUnusedEndpoints(
     state = alerts.loadState()
     assert state["endpoints"][endpoint]["open"] is False  # nobody active uses it
     assert len(posts) == sent  # closed silently: no resolve message either
+
+
+# ------------------------------------------------------------ post-processing
+
+
+def withPost(instrument, command, **extra):
+    return dict(instrument, postProcess=dict({"command": command}, **extra))
+
+
+def postStatus():
+    return syncstate.readPostStatus("testinst@site")
+
+
+def testPostProcessRunsAfterNewDataAndRecordsTheResult(
+    instrument, writeInstruments, runMain, tmp_path
+):
+    marker = tmp_path / "ran.txt"
+    writeInstruments(withPost(instrument, "echo done > %s" % marker))
+    runMain("testinst@site", "--days", "1")
+    assert marker.read_text().strip() == "done"
+    status = postStatus()
+    assert status["result"] == "ok" and status["exitCode"] == 0
+    assert status["running"] is False and status["mode"] == "post"
+    assert runStatus()["mode"] == "day"  # the data status is not overwritten
+    assert "ran.txt" not in str(syncstate.allStatuses())
+
+
+def testPostProcessSkippedWithoutNewData(
+    instrument, writeInstruments, runMain, tmp_path, monkeypatch
+):
+    marker = tmp_path / "ran.txt"
+    writeInstruments(withPost(instrument, "echo done > %s" % marker))
+    monkeypatch.setenv("FAKE_RSYNC_BYTES", "0")
+    runMain("testinst@site", "--days", "1")
+    assert not marker.exists()
+    assert postStatus() is None
+
+
+def testPostProcessFailureKeepsExitCodeAndTheEndOfTheOutput(
+    instrument, writeInstruments, runMain
+):
+    writeInstruments(withPost(instrument, "echo first; echo disk full >&2; exit 3"))
+    runMain("testinst@site", "--days", "1")
+    status = postStatus()
+    assert status["result"] == "failed" and status["exitCode"] == 3
+    assert status["error"].split("\n")[0] == "exit code 3: disk full"
+    assert "first" in status["error"]
+    assert runStatus()["result"] == "ok"  # the sync itself was fine
+
+
+def testPostProcessTimeout(instrument, writeInstruments, runMain):
+    writeInstruments(withPost(instrument, "sleep 30", timeout=1))
+    started = time.monotonic()
+    runMain("testinst@site", "--days", "1")
+    assert time.monotonic() - started < 20
+    assert postStatus()["result"] == "timeout"
+
+
+def testPostProcessLogAndSshPrefix(instrument, writeInstruments, runMain, tmp_path):
+    log = tmp_path / "my.log"
+    writeInstruments(withPost(instrument, "hello", log=str(log), ssh="echo via-ssh;"))
+    runMain("testinst@site", "--days", "1")
+    text = log.read_text()
+    assert "### START" in text and "via-ssh" in text
+
+
+def testStatusviewPostLabels(sandbox):
+    import statusview
+
+    now = syncstate.utcNow()
+    cfg = {"postProcess": {"command": "x"}}
+    assert statusview.postLabel({}, None, now) == ("-", "none")
+    assert statusview.postLabel(cfg, None, now) == ("never ran", "never")
+    ok = {"result": "ok", "finished": (now - datetime.timedelta(minutes=5)).isoformat()}
+    assert statusview.postLabel(cfg, ok, now) == ("ok 5 min ago", "ok")
+    assert statusview.postLabel(cfg, {"result": "failed", "exitCode": 2}, now) == ("FAILED (exit 2)", "error")
+    assert statusview.postLabel(cfg, {"result": "timeout"}, now) == ("TIMEOUT", "error")
+    running = {"running": True, "heartbeat": now.isoformat()}
+    assert statusview.postLabel(cfg, running, now) == ("running", "running")

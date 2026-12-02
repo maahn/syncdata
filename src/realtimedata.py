@@ -53,7 +53,7 @@ def getRealtimeData(inst, kwargs):
     assert "realtimePath" in kwargs.keys()
 
     tracker = syncstate.StatusTracker(
-        inst, source="realtime", mode="realtime", realtime=True
+        inst, source="realtime", mode="realtime", namespace="realtime"
     )
 
     def fetch():
@@ -137,7 +137,7 @@ def main(instrument=None):
             getRealtimeData(inst, kwargs)
 
     # sync data
-    # os.system("rsync -av /path/to/quicklooks user@host:/path/to/public_html/")
+    # os.system("rsync -av /path/to/realtime/files user@host:/path/to/public_html/")
 
 
 def cli():

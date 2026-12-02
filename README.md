@@ -142,6 +142,7 @@ Files not ending in `.json` (such as the template) are ignored by the scripts. `
 | `hoursForDaySync` | List of hours (0-23) when daily sync should run in cron mode |
 | `hoursForMonthSync` | List of hours (0-23) when monthly sync should run in cron mode |
 | `cronEnabled` | Optional. `false` takes the instrument out of all automatic syncs (`syncdata cron`, `daily`, `hourly` for all, `syncdata-realtime` for all) and out of the alerts; manual syncs (`syncdata <instrument>`, GUI) still work. Set it with an editor or with `[c]` in the GUI; removing the key (or `true`) puts it back |
+| `postProcess` | Optional block for simple instruments: `{"command": "...", "ssh": "", "timeout": 1200, "log": "logs/post_<instrument>.log"}`. `syncdata` runs the command after a sync that brought new data, waits for it, and records the exit code, duration and the end of its output in `state/post/<instrument>.json`. The GUI shows it in the POST column; a failure (exit code not 0, or timeout) lifts the row to a warning and sends a Mattermost message to the instrument's channel (repeated at `alertsReminderHours`, and one when it works again). Details below |
 | `CallOnComplete` | Script to execute after successful sync |
 | `CallOnCompleteSSH` | SSH command prefix for remote script execution |
 | `CallOnCompleteTimeout` | Timeout in seconds for post-sync script |
@@ -173,14 +174,14 @@ Add these options to instrument JSON files to enable real-time data fetching:
 |--------|-------------|
 | `realtimePath` | Local directory to store fetched files |
 | `realtimeFiles` | List of remote file paths to fetch |
-| `realtimeMaxAge` | Alarm threshold in s: newest fetched realtime file older than this (default 7200 = 2 h) raises a quicklook-freshness alarm |
+| `realtimeMaxAge` | Alarm threshold in s: newest fetched realtime file older than this (default 7200 = 2 h) raises a freshness alarm for the realtime files |
 | `realtimeReport` | Remote command to generate a status report (output saved as HTML) |
 
 ### Example Configuration
 
 ```json
 {
-  "realtimePath": "/path/to/quicklooks/",
+  "realtimePath": "/path/to/realtime/files/",
   "realtimeFiles": ["/remote/path/status.txt", "/remote/path/latest.jpg"],
   "realtimeReport": "/home/user/scripts/generate_report.sh"
 }
@@ -219,7 +220,7 @@ One disturbance per endpoint (host and port) instead of one message per instrume
 - a busy lock means "already running" and is never a disturbance
 - 48 h without new data is an alarm of its own (all instruments)
 - a run hanging much longer than usual (2 h) is an alarm of its own
-- realtime quicklooks that stopped updating are an alarm of their own: newest fetched file older than 2 h (per-instrument override `realtimeMaxAge`, s). Catches frozen sensors that still accept scp connections without producing new files. Resolves on its own when new quicklooks arrive
+- realtime files that stopped updating are an alarm of their own: newest fetched file older than 2 h (per-instrument override `realtimeMaxAge`, s). Catches frozen sensors that still accept scp connections without producing new files. Resolves on its own when new files arrive
 - the realtime fetches (realtimedata.py) feed the same endpoints
 
 Until `"alertsDryRun": false` is set in `config.json`, messages that would be sent are only printed into the history log. `alerts.py --replay logs/` simulates the new logic on recorded history logs, so the message count can be compared before arming. There are no mute or acknowledge keys: to pause an instrument for a while press `c` in the GUI (no cron syncs, no alerts, manual syncs still work); to remove one that is gone for longer, move its JSON file out of `instruments/` (manually), and it disappears from the GUI; to stop all of them, set `"alertsDryRun": true`; to get fewer reminders, set `alertsReminderHours` (`0` = none).
@@ -229,6 +230,22 @@ Until `"alertsDryRun": false` is set in `config.json`, messages that would be se
 ## Run Status (state/)
 
 Every sync writes its status to `state/<instrument>.json`, every realtime fetch to `state/realtime/<instrument>.json` (a status of its own, so a fetch does not overwrite the status of the data sync), and one line per event goes to `state/events.jsonl`. The status files are written atomically (temporary file, fsync, rename), and a status problem never stops a sync. A PID is only meaningful together with its hostname, and readers have to tolerate delays because `state/` lives on NFS. The terminal GUI and `syncdata.py status` read only this directory.
+
+## Post-processing and workers
+
+Two ways to process new data (quicklooks and the like). Both only react to **new data**.
+
+- **Simple instruments:** put a `postProcess` block into the instrument JSON (see the table above). `syncdata` runs it after the sync, waits for it, and shows and alerts its result.
+- **Complicated instruments:** run your own worker and let it watch the status file `state/<instrument>.json`, which `syncdata` writes anyway. `syncdata` does not care what the worker does afterwards, and nothing about the worker is shown or alerted. The fields a worker can rely on:
+
+| Field | Meaning |
+|-------|---------|
+| `lastDataAt` | ISO time (UTC) when data last arrived. **Changes whenever new data was transferred**: compare it with the value you processed last |
+| `running` | `true` while a sync of this instrument runs (the file is rewritten every 20 s then). Wait for `false` before you process, so the sync is complete |
+| `result` | How the last run ended (`ok`, `partial`, `no_new_data`, ...) |
+| `lastFile`, `lastFileAt`, `lastFileRun` | The newest transferred file (path relative to the synced folder), when, and the `start` of the run that transferred it |
+
+Poll the file every few seconds and compare `lastDataAt` (its modification time changes with every heartbeat, so do not watch that; `inotify` is unreliable on NFS anyway). Do not rely on a list of files: scan the data yourself for what is newer than your last run. The status files are replaced atomically, so reading never sees half a file.
 
 ## Terminal GUI (synctui.py)
 
@@ -248,7 +265,7 @@ Recent events: ...
 [s] Sync 3 days [S] 2 months [x] Stop [l] Log [e] Events [q] Quit
 ```
 
-Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. The detail pane below the list follows the cursor and updates every 1.5 s: status, current file, the whole last error, the instrument's recent events and the log of syncs started from the GUI. The REALTIME column shows the last realtime fetch together with the age of the newest fetched quicklook: `ok 4 min`, `STALE 3 h` (older than `realtimeMaxAge`, default 2 h), `fetch failed (file 3 h old)`, `fetching`, `never fetched`, or `-` when the instrument has no realtime configuration; a stale or failing fetch turns a healthy row yellow. The LAST FILE column shows the newest transferred file without its folder; "(last sync)" / "(this sync)" means it came from the latest run, "(earlier)" (dimmed) from a previous one. All times are shown in the local time zone of the machine.
+Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. The detail pane below the list follows the cursor and updates every 1.5 s: status, current file, the whole last error, the instrument's recent events and the log of syncs started from the GUI. The REALTIME column shows the last realtime fetch together with the age of the newest fetched realtime file: `ok 4 min`, `STALE 3 h` (older than `realtimeMaxAge`, default 2 h), `fetch failed (file 3 h old)`, `fetching`, `never fetched`, or `-` when the instrument has no realtime configuration; a stale or failing fetch turns a healthy row yellow. The POST column shows the post-processing script of the instrument (`postProcess`): `ok 3 min ago`, `FAILED (exit 1)`, `TIMEOUT`, `running`, `never ran`, or `-`; a failure turns the row yellow, is listed above the table and is alerted. The LAST FILE column shows the newest transferred file without its folder; "(last sync)" / "(this sync)" means it came from the latest run, "(earlier)" (dimmed) from a previous one. All times are shown in the local time zone of the machine.
 
 | Key | Action |
 |-----|--------|

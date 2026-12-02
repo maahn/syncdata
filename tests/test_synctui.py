@@ -190,7 +190,7 @@ def testProblemsComeFirstAndAreColoured(sandbox):
         statusCell = table.get_row_at(0)[1]
         assert statusCell.style == "bold red"
         # the reason is in the table, not only in the dialog
-        assert "rsync: boom" in table.get_row_at(0)[4]
+        assert "rsync: boom" in table.get_row_at(0)[5]
 
     run(scenario)
 
@@ -208,7 +208,7 @@ def testLastFileColumnReplacesTheDataAge(sandbox):
         table = app.query_one("#instruments")
         labels = [str(c.label) for c in table.columns.values()]
         assert labels[-1] == "LAST FILE" and "REALTIME" in labels
-        cells = {table.get_row_at(i)[0]: table.get_row_at(i)[5] for i in range(table.row_count)}
+        cells = {table.get_row_at(i)[0]: table.get_row_at(i)[6] for i in range(table.row_count)}
         assert str(cells["a@site"]) == "f_0042.jpg  (last sync)"  # no folder
         assert str(cells["b@site"]) == "old.jpg  (earlier)"
         assert cells["a@site"].style == "" and cells["b@site"].style == "dim"
@@ -673,5 +673,38 @@ def testAnEditorChangeShowsUpAndAWriteErrorIsReported(sandbox, monkeypatch):
         await pilot.press("c")  # an error notice, no crash
         await pilot.pause()
         assert str(table.get_row_at(0)[1]) == "paused"
+
+    run(scenario)
+
+
+def testPostColumnShowsTheScriptResult(sandbox):
+    import json
+
+    directory = sandbox / "instruments"
+    directory.mkdir(exist_ok=True)
+    for name in ("a@site", "b@site", "c@site"):
+        config = {"instrument": name}
+        if name != "c@site":
+            config["postProcess"] = {"command": "true"}
+        (directory / ("%s.json" % name)).write_text(json.dumps(config))
+        syncstate.writeStatus(name, status())
+    now = syncstate.utcNow().isoformat()
+    syncstate.writeStatus(
+        "post/a@site",
+        status(result="failed", exitCode=3, error="exit code 3: no space left\nsecond line", finished=now),
+    )
+    syncstate.writeStatus("post/b@site", status(result="ok", finished=now))
+
+    async def scenario(app, pilot):
+        table = app.query_one("#instruments")
+        cells = {str(table.get_row_at(i)[0]): table.get_row_at(i)[3] for i in range(table.row_count)}
+        assert str(cells["a@site"]) == "FAILED (exit 3)" and cells["a@site"].style == "bold red"
+        assert str(cells["b@site"]).startswith("ok ") and str(cells["b@site"]).endswith("ago")
+        assert str(cells["c@site"]) == "-"  # no postProcess configured
+        # a failed script lifts the row, which sorts to the top; the detail pane has the error
+        assert str(table.get_row_at(0)[0]) == "a@site"
+        assert "no space left" in detail(app) and "Post-processing error" in detail(app)
+        summary = str(app.query_one("#disturbances").content)
+        assert "post: a@site failed: exit code 3: no space left" in summary
 
     run(scenario)

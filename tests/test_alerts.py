@@ -289,7 +289,7 @@ def testRealtimeAlarmWhenQuicklooksAreStale(sandbox, capsys):
     configs = {"a@site": realtimeConfig(sandbox)}
     statuses = {"a@site": status("ok")}
     alerts.checkRealtimeAge(state, configs, statuses, realLater())
-    assert "without new quicklooks" in capsys.readouterr().out
+    assert "without new realtime files" in capsys.readouterr().out
     assert state["realtime"]["a@site"]["open"] is True
 
 
@@ -314,7 +314,7 @@ def testRealtimeResolveWhenQuicklooksReturn(sandbox, capsys):
     capsys.readouterr()
     freshQuicklook(sandbox, ageHours=0.1)  # new fetch updates the mtime
     alerts.checkRealtimeAge(state, configs, statuses, realLater(hours=0.1))
-    assert "new quicklooks again" in capsys.readouterr().out
+    assert "new realtime files again" in capsys.readouterr().out
     assert state["realtime"]["a@site"]["open"] is False
 
 
@@ -351,7 +351,7 @@ def testRealtimeMaxAgeIsConfigurable(sandbox, capsys):
     freshQuicklook(sandbox, ageHours=1)
     configs = {"a@site": realtimeConfig(sandbox, realtimeMaxAge=1800)}  # 30 min
     alerts.checkRealtimeAge(state, configs, {"a@site": status("ok")}, realLater())
-    assert "without new quicklooks" in capsys.readouterr().out
+    assert "without new realtime files" in capsys.readouterr().out
 
 
 def testRealtimeAlarmIsOnlyLoggedInDryRun(sandbox, capsys, posts):
@@ -802,3 +802,38 @@ def testOtherAlarmsHonourTheReminderInterval(sandbox, posts, monkeypatch):
     alerts.checkCron(state, configs, statuses, later(hours=3))
     alerts.checkCron(state, configs, statuses, later(hours=60))
     assert len(posts) == 1  # the alarm itself, no reminders
+
+
+# ---------------------------------------------------------- post-processing
+
+
+def postStatus(result, **overrides):
+    return {"result": result, "running": False, "exitCode": 1, "error": "exit code 1: boom\nmore", **overrides}
+
+
+def testPostFailureAlertsOpensRemindsAndResolves(sandbox, posts):
+    configs = {"a@site": config()}
+    state = armedState()
+    alerts.checkPost(state, configs, {"a@site": postStatus("ok")}, NOW)
+    assert posts == []  # fine: nothing to say
+
+    alerts.checkPost(state, configs, {"a@site": postStatus("failed")}, later(minutes=5))
+    assert len(posts) == 1
+    assert "a@site post-processing failed (failed: exit code 1: boom)" in posts[0]["text"]
+    assert posts[0]["channel"] == "testchannel"
+
+    alerts.checkPost(state, configs, {"a@site": postStatus("failed")}, later(hours=2))
+    assert len(posts) == 1  # not again before the reminder interval
+    alerts.checkPost(state, configs, {"a@site": postStatus("timeout", error="no result after 5 s")}, later(hours=26))
+    assert len(posts) == 2 and "timeout: no result" in posts[1]["text"]
+
+    # a running script changes nothing; the next ok run resolves
+    alerts.checkPost(state, configs, {"a@site": postStatus("running", running=True)}, later(hours=27))
+    assert len(posts) == 2
+    alerts.checkPost(state, configs, {"a@site": postStatus("ok")}, later(hours=28))
+    assert len(posts) == 3 and "works again" in posts[2]["text"]
+
+
+def testPostAlertIgnoresInstrumentsWithoutAJson(sandbox, posts):
+    alerts.checkPost(armedState(), {}, {"gone@site": postStatus("failed")}, NOW)
+    assert posts == []

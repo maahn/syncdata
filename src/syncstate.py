@@ -223,10 +223,19 @@ def readRealtimeStatus(instrument):
     return readStatus("realtime/%s" % instrument)
 
 
-def allRealtimeStatuses():
-    """The realtime fetch statuses, by instrument (state/realtime/*.json)."""
+def readPostStatus(instrument):
+    """The status of the last post-processing run of one instrument, or None."""
+    return readStatus("post/%s" % instrument)
+
+
+def allPostStatuses():
+    """The post-processing statuses, by instrument (state/post/*.json)."""
+    return _allIn("post")
+
+
+def _allIn(subdir):
     statuses = {}
-    for path in glob.glob(os.path.join(stateDir(), "realtime", "*.json")):
+    for path in glob.glob(os.path.join(stateDir(), subdir, "*.json")):
         instrument = os.path.splitext(os.path.basename(path))[0]
         try:
             with open(path) as f:
@@ -234,6 +243,11 @@ def allRealtimeStatuses():
         except Exception:
             continue
     return statuses
+
+
+def allRealtimeStatuses():
+    """The realtime fetch statuses, by instrument (state/realtime/*.json)."""
+    return _allIn("realtime")
 
 
 def allStatuses():
@@ -329,11 +343,12 @@ class StatusTracker:
     than the staleness threshold.
     """
 
-    def __init__(self, instrument, source="", mode="", realtime=False):
+    def __init__(self, instrument, source="", mode="", namespace=""):
         self.instrument = instrument
-        # the realtime fetch has a status of its own, so it does not
-        # overwrite the status of the data sync
-        self.statusName = "realtime/%s" % instrument if realtime else instrument
+        # the realtime fetch and the post-processing have a status of their
+        # own (state/realtime/, state/post/), so they do not overwrite the
+        # status of the data sync
+        self.statusName = "%s/%s" % (namespace, instrument) if namespace else instrument
         self.fields = {"source": source, "mode": mode, "running": False}
         self._lock = threading.Lock()
         self._stop = threading.Event()

@@ -720,6 +720,72 @@ def callExt(
     return p, l
 
 
+def _tail(path, lines=4):
+    """The last non-empty lines of a log, for the error of a failed script."""
+    try:
+        with open(path, errors="replace") as f:
+            kept = [line.strip() for line in f if line.strip()]
+    except OSError:
+        return []
+    return [line[:200] for line in kept[-lines:]]
+
+
+def runPostProcess(instrument, post, source="cron"):
+    """Run the post-processing script of an instrument and record the result.
+
+    post is the "postProcess" block of the instrument JSON: command, optional
+    ssh prefix, timeout (s, default 1200) and log file. Waits for the script;
+    the exit code, duration and the end of its output go to state/post/ (the
+    GUI's POST column), a failure is alerted by alerts.py. Returns the result.
+    """
+    command = post.get("command", "")
+    if not command:
+        return None
+    timeout = post.get("timeout", 1200)
+    ssh = post.get("ssh", "")
+    full = "%s %s" % (ssh, command) if ssh else command
+    logPath = post.get("log") or os.path.join(ROOT, "logs", "post_%s.log" % instrument)
+    tracker = syncstate.StatusTracker(
+        instrument, source=source, mode="post", namespace="post"
+    ).begin()
+    began = time.monotonic()
+    result, error, code = "ok", None, 0
+    try:
+        mkdir_p(os.path.dirname(logPath))
+        with open(logPath, "w") as log:
+            log.write(syncstate.utcNow().strftime("### START: %y%m%d %H:%M ### ") + full + "\n")
+            log.flush()
+            process = subprocess.Popen(
+                full,
+                shell=True,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,  # a timeout takes the children down too
+            )
+            try:
+                code = process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGTERM)
+                process.wait()
+                result, code = "timeout", None
+                error = "no result after %s s" % timeout
+        if result == "ok" and code != 0:
+            result = "failed"
+            lines = _tail(logPath)
+            # the last line first: it usually says what went wrong
+            error = "\n".join(
+                ["exit code %s%s" % (code, ": %s" % lines[-1] if lines else "")]
+                + lines[:-1]
+            )
+    except Exception as err:
+        result, error = "failed", str(err)
+    print("post-processing of %s: %s" % (instrument, result))
+    tracker.update(exitCode=code, seconds=round(time.monotonic() - began))
+    tracker.finish(result=result, error=error)
+    return result
+
+
 processes = list()
 logfiles = list()
 
@@ -942,7 +1008,10 @@ def main():
     print("mode", mode, instruments)
 
     def runOne(aRunner, aSpan, inst, kwargs):
-        aRunner(aSpan, source=source, instrument=inst, **kwargs)
+        newBytes = aRunner(aSpan, source=source, instrument=inst, **kwargs)
+        # the post-processing script runs after new data only
+        if kwargs.get("postProcess") and newBytes and newBytes > 0:
+            runPostProcess(inst, kwargs["postProcess"], source=source)
         if kwargs["CallOnComplete"] and kwargs["CallOnCompleteLog"]:
             p, l = callExt(
                 kwargs["CallOnComplete"],

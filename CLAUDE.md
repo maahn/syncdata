@@ -30,13 +30,14 @@ This is an automated rsync-based synchronization tool for scientific instrument 
    - One disturbance per endpoint (host:port) instead of one message per instrument and run
    - Opens after 2 failed runs in a row, closes after 2 successes, reminds every `alertsReminderHours` (default 24, `0` = never) with the duration; there is no acknowledge or mute (move the instrument JSON away to stop its alerts)
    - A dead cron (no run for `cronMaxAge`, default 2 h) and a pile-up (`alertsBulkThreshold`, default 5, instruments failing at once) are single alarms to the overview channel; they remind every 24 h, resolve with a message
-   - 48 h without new data, runs hanging longer than 2 h and realtime quicklooks older than 2 h (`realtimeMaxAge` override) are alarms of their own
+   - 48 h without new data, runs hanging longer than 2 h and realtime files older than 2 h (`realtimeMaxAge` override) are alarms of their own
    - State in `state/alerts.json` so cron runs survive
    - `--replay logs/` simulates the logic on recorded history logs; `--overview` reports problems to Mattermost (only when something is wrong, not daily)
    - Until `"alertsDryRun": false` is set in config.json, alerts.py only logs what it would send
 
 4. **statusview.py** - Shared view data (plain strings, no textual)
-   - The REALTIME column (`realtimeLabel`): last fetch result plus the age of the newest quicklook against `realtimeMaxAge` (ok / STALE / fetch failed / fetching / never fetched / -); a stale or failing fetch lifts a healthy row to a warning
+   - The POST column (`postLabel`): result of the instrument's `postProcess` script (state/post/<instrument>.json, written by `runPostProcess`); a failure lifts the row, shows in the disturbances and is alerted (`checkPost`, kind `post`, to the instrument channel)
+   - The REALTIME column (`realtimeLabel`): last fetch result plus the age of the newest realtime file against `realtimeMaxAge` (ok / STALE / fetch failed / fetching / never fetched / -); a stale or failing fetch lifts a healthy row to a warning
    - Builds the summary, per-instrument rows (sorted problems first, with a `severity`) and disturbance lines (endpoints with their instruments, silent cron, pile-up) used by the GUI and `syncdata.py status`
 
 5. **synctui.py** - Terminal GUI (textual)
@@ -63,6 +64,7 @@ Instrument configurations live in `instruments/*.json`. Each file defines:
 - Sync scheduling (hoursForDaySync, hoursForMonthSync arrays)
 - Post-processing hooks (CallOnComplete, CallOnCompleteSSH, etc.)
 - Mattermost channel for error notifications
+- Optional `"postProcess": {"command", "ssh", "timeout", "log"}`: run by `runPostProcess` after a sync with new data only, waited for, result in `state/post/`; complicated instruments use their own worker that watches `lastDataAt` and `running` in the status file (no trigger file, the worker's result is not our business; see README "Post-processing and workers")
 - Optional `"cronEnabled": false`: out of every automatic run and of the alerts, manual syncs still work (`syncstate.cronDisabled`)
 
 File naming convention: `<instrument_name>@<site_code>.json` (e.g., `visss1_leader_data@icn.json`)

@@ -8,6 +8,7 @@
   "CallOnCompleteTimeout": 0,
   "CallOnCompleteLog": "",
   "CallOnCompleteWait": false,
+  "postProcess": {"command": "/path/to/quicklooks.sh", "timeout": 1200},
   "remotePath": "/remote/data/path/",
   "localPath": "/local/data/path/",
   "monthString": "%Y/%m",

@@ -103,7 +103,7 @@ REALTIME_SEVERITY = {"error": "warn", "stale": "warn"}
 def realtimeLabel(config, realtimeStatus, now=None):
     """(text, kind) for the REALTIME column.
 
-    The age is the one of the newest fetched quicklook (what alerts.py
+    The age is the one of the newest fetched realtime file (what alerts.py
     watches); a failed last fetch shows next to it. kind: ok, running, stale,
     error, never or none (nothing configured).
     """
@@ -124,6 +124,29 @@ def realtimeLabel(config, realtimeStatus, now=None):
     if age >= config.get("realtimeMaxAge", alerts.REALTIME_AGE):
         return "STALE %s" % ageText, "stale"
     return "ok %s" % ageText, "ok"
+
+
+def postLabel(config, postStatus, now=None):
+    """(text, kind) for the POST column: the post-processing script of the
+    instrument ("postProcess" in its JSON) and how its last run ended.
+
+    kind: ok, running, error (failed or timeout), never or none.
+    """
+    now = now or syncstate.utcNow()
+    if not (config or {}).get("postProcess"):
+        return "-", "none"
+    if isRunning(postStatus, now):
+        return "running", "running"
+    if not postStatus:
+        return "never ran", "never"
+    result = postStatus.get("result")
+    if result == "ok":
+        finished = syncstate.parseIso(postStatus.get("finished"))
+        age = humanDuration((now - finished).total_seconds()) if finished else "?"
+        return "ok %s ago" % age, "ok"
+    if result == "timeout":
+        return "TIMEOUT", "error"
+    return "FAILED (exit %s)" % postStatus.get("exitCode", "?"), "error"
 
 
 def lastFileLabel(status, now=None):
@@ -226,6 +249,7 @@ def build(configs=None, now=None):
         if not configs or name in configs
     }
     realtimeStatuses = syncstate.allRealtimeStatuses()
+    postStatuses = syncstate.allPostStatuses()
     alertState = alerts.loadState()
     disabled = {name for name, config in configs.items() if syncstate.cronDisabled(config)}
 
@@ -244,9 +268,15 @@ def build(configs=None, now=None):
         realtimeText, realtimeKind = realtimeLabel(
             configs.get(instrument), realtimeStatuses.get(instrument), now
         )
+        postText, postKind = postLabel(
+            configs.get(instrument), postStatuses.get(instrument), now
+        )
         rowSeverity = severity(status, now)
-        # a stale or failing realtime fetch lifts a healthy row to a warning
-        if rowSeverity in ("ok", "running", "never") and realtimeKind in ("error", "stale"):
+        # a stale or failing realtime fetch or a failing post-processing
+        # lifts a healthy row to a warning
+        if rowSeverity in ("ok", "running", "never") and (
+            realtimeKind in ("error", "stale") or postKind == "error"
+        ):
             rowSeverity = "warn"
         isDisabled = instrument in disabled
         if isDisabled:
@@ -261,6 +291,8 @@ def build(configs=None, now=None):
                 "severity": rowSeverity,
                 "realtime": realtimeText,
                 "realtimeKind": realtimeKind,
+                "post": postText,
+                "postKind": postKind,
                 "lastFile": lastFileLabel(status, now)[0],
                 "lastFileKind": lastFileLabel(status, now)[1],
                 "dataAge": (
@@ -285,6 +317,11 @@ def build(configs=None, now=None):
     activeStatuses = {
         name: status for name, status in statuses.items() if name not in disabled
     }
+    # a failing post-processing script is a problem of its own
+    for instrument, postStatus in sorted(postStatuses.items()):
+        failed, reason = alerts.postProblem(postStatus)
+        if failed and instrument in configs and instrument not in disabled:
+            disturbances.append("post: %s %s" % (instrument, reason))
     cronSilent, cronText = alerts.cronProblem(activeStatuses, now)
     if cronSilent:
         disturbances.append("cron: %s" % cronText)
