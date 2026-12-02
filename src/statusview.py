@@ -66,7 +66,6 @@ def statusLabel(status, now=None):
         "no_new_data": "no new data",
         "locked": "locked",
         "cancelled": "cancelled",
-        "remote_dir_missing": "no folder",
     }.get(result, "-")
 
 
@@ -79,9 +78,9 @@ def severity(status, now=None):
     if isRunning(status, now):
         return "running"
     result = status.get("result")
-    if result in ("connection", "rsync_failed", "partial"):
-        return "error"
-    if result in ("cancelled", "locked", "remote_dir_missing", "no_new_data"):
+    if result in ("connection", "rsync_failed", "partial", "no_new_data"):
+        return "error"  # no new data is as bad as no connection
+    if result in ("cancelled", "locked"):
         return "warn"
     return "ok"
 
@@ -174,7 +173,7 @@ def currentLabel(status, now=None):
     if finishedAt is None:
         return "-"
     age = humanDuration((now - finishedAt).total_seconds())
-    if status.get("result") in ("connection", "rsync_failed", "partial"):
+    if status.get("result") in ("connection", "rsync_failed", "partial", "no_new_data"):
         # the reason right in the table, the detail pane shows all of it
         reason = (status.get("error") or "").strip().split("\n")[0][:70]
         return "for %s  %s" % (age, reason) if reason else "for %s" % age
@@ -306,6 +305,19 @@ def build(configs=None, now=None):
     activeStatuses = {
         name: status for name, status in statuses.items() if name not in disabled
     }
+    # instruments that stopped delivering data (alerts.checkData has opened it)
+    for instrument, entry in sorted(alertState.get("noData", {}).items()):
+        if entry.get("open") and instrument in configs and instrument not in disabled:
+            since = syncstate.parseIso(
+                (statuses.get(instrument) or {}).get("lastDataAt")
+            ) or syncstate.parseIso(entry.get("openedAt"))
+            disturbances.append(
+                "no data: %s for %s"
+                % (
+                    instrument,
+                    humanDuration((now - since).total_seconds()) if since else "?",
+                )
+            )
     # a failing post-processing script is a problem of its own
     for instrument, postStatus in sorted(postStatuses.items()):
         failed, reason = alerts.postProblem(postStatus)

@@ -545,18 +545,37 @@ def testRunStatusRecordsNoData(anySync, instrument, posts, monkeypatch):
     assert runStatus()["result"] == "no_new_data"
 
 
-def testRunStatusRecordsMissingRemoteDirAsNoError(
+def testMissingRemoteDirIsNoErrorOnlyTheBytesDecide(
     anySync, instrument, posts, monkeypatch
 ):
-    # shortly after midnight the day folder does not exist yet; not an error
+    # the day folder does not exist (yet): rsync complains, but the status
+    # says what the bytes say
     monkeypatch.setenv("FAKE_RSYNC_EXIT", "23")
     monkeypatch.setenv(
         "FAKE_RSYNC_ERROR",
         "rsync: change_dir#3 in /remote/2026/11/06 failed: No such file or directory",
     )
     assert anySync(**instrument) > 0
-    assert runStatus()["result"] == "remote_dir_missing"
+    assert runStatus()["result"] == "ok"  # other folders brought data
+    assert runStatus()["error"] is None
     assert posts == []
+    monkeypatch.setenv("FAKE_RSYNC_BYTES", "0")
+    assert anySync(**instrument) == 0
+    status = runStatus()
+    assert status["result"] == "no_new_data"
+    assert status["error"] == "no new data transferred"  # shown as the reason
+
+
+def testStatusviewTreatsNoDataLikeALostConnection(sandbox):
+    import statusview
+
+    for result in ("no_new_data", "connection"):
+        status = {"result": result, "running": False, "error": "x",
+                  "finished": syncstate.utcNow().isoformat()}
+        assert statusview.severity(status) == "error"
+        assert statusview.currentLabel(status).startswith("for ")
+    assert statusview.statusLabel({"result": "no_new_data"}) == "no new data"
+    assert "remote_dir_missing" not in open(statusview.__file__).read()
 
 
 def testRunStatusSurvivesABrokenStateDir(anySync, instrument, posts, monkeypatch):

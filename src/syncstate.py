@@ -40,7 +40,6 @@ ERROR_KINDS = (
     "partial",
     "no_new_data",
     "locked",
-    "remote_dir_missing",
     "cancelled",
 )
 

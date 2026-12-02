@@ -30,7 +30,7 @@ This is an automated rsync-based synchronization tool for scientific instrument 
    - One disturbance per endpoint (host:port) instead of one message per instrument and run
    - Opens after 2 failed runs in a row, closes after 2 successes, reminds every `alertsReminderHours` (default 24, `0` = never) with the duration; there is no acknowledge or mute (move the instrument JSON away to stop its alerts)
    - A dead cron (no run for `cronMaxAge`, default 2 h) and a pile-up (`alertsBulkThreshold`, default 5, instruments failing at once) are single alarms to the overview channel; they remind every 24 h, resolve with a message
-   - 48 h without new data, runs hanging longer than 2 h (`hangMaxHours`, in config.json or per instrument) and realtime files older than 2 h (`realtimeMaxAge` override) are alarms of their own
+   - No new data (`checkData`): opens after 2 runs in a row with result `no_new_data`, resolves after 2 runs with data, reminds at the reminder interval, like a lost connection; every run is counted once; it assumes every instrument delivers at each run. Runs hanging longer than 2 h (`hangMaxHours`, in config.json or per instrument) and realtime files older than 2 h (`realtimeMaxAge` override) are alarms of their own
    - State in `state/alerts.json` so cron runs survive; `evaluate` holds `syncdata.alerts.lock` (a long sync overlaps the alerts cron), an evaluation that cannot get it within 60 s is skipped
    - `--resend` and the GUI key `R` (`resendAll`) clear the "last announced" time of every open problem (`resetMessages`) and evaluate, so all of them are sent again (for testing)
    - `--replay logs/` simulates the logic on recorded history logs; `--overview` reports problems to Mattermost (only when something is wrong, not daily)
@@ -96,8 +96,8 @@ File naming convention: `<instrument_name>@<site_code>.json` (e.g., `visss1_lead
 **Error handling**:
 - Connection failures: Sends Mattermost notification with traceback (per-run, until armed)
 - Zero-byte transfers: Sends Mattermost notification with rsync output (per-run, until armed)
-- Error kinds in the status: `connection`, `rsync_failed`, `partial`, `no_new_data`, `locked`, `remote_dir_missing`, `cancelled` (SIGTERM; alerts ignore it)
-- A remote day folder that does not exist yet shortly after midnight is not an error
+- Error kinds in the status: `connection`, `rsync_failed`, `partial`, `no_new_data`, `locked`, `cancelled` (SIGTERM; alerts ignore it)
+- A remote folder that does not exist (rsync `change_dir` failure, e.g. the new day) is no error of its own: only the transferred bytes decide, so a run without bytes is `no_new_data`, which counts like a lost connection (red, in the pile-up, alert after 2 runs in a row)
 
 **Directory structure syncing**:
 - Monthly sync: constructs paths as `{remotePath}/{YYYY/MM}/`

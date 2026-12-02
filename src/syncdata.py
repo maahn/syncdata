@@ -267,26 +267,30 @@ def _hostPaths(**kwargs):
 
 
 def errorKind(error, output):
-    """Map the error of one sync() call to a status error kind.
+    """Map the error of one sync() call to a status error kind, or None.
 
-    A day folder that does not exist yet shortly after midnight is reported
-    by rsync as a change_dir failure and is not an error.
+    A remote folder that does not exist (rsync: change_dir failure, for
+    example the new day shortly after midnight) is no error of its own: it
+    transfers nothing, and whether that matters is decided by the bytes of
+    the whole run ("no new data").
     """
     if error is None:
         return None
     text = "%s %s" % (error, output or "")
     if "change_dir" in text and "No such file or directory" in text:
-        return "remote_dir_missing"
+        return None
     return "rsync_failed"
 
 
 def _runResult(transferredBytes, syncErrors):
     """Aggregate the errors of all sync() calls into one status result."""
-    kinds = [errorKind(error, output) for error, output in syncErrors]
+    kinds = [
+        kind
+        for kind in (errorKind(error, output) for error, output in syncErrors)
+        if kind is not None
+    ]
     if not kinds:
         return "ok" if transferredBytes > 0 else "no_new_data"
-    if all(kind == "remote_dir_missing" for kind in kinds):
-        return "remote_dir_missing"
     return "partial" if transferredBytes > 0 else "rsync_failed"
 
 
@@ -392,10 +396,10 @@ def _runSync(hostPaths, **kwargs):
             tracker.finish(
                 bytes=transferredBytes,
                 result=result,
-                # remote_dir_missing is no error; ok/no_new_data have none
+                # ok has none; "no new data" says what is wrong
                 error=errorSummary(syncErrors)
                 if result in ("rsync_failed", "partial")
-                else None,
+                else ("no new data transferred" if result == "no_new_data" else None),
             )
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as err:
         print("connection error.")

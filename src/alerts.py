@@ -43,7 +43,6 @@ import syncstate
 FAILURES_TO_OPEN = 2  # failed runs in a row before a disturbance opens
 SUCCESSES_TO_CLOSE = 2  # successful runs in a row before it closes
 REMINDER_HOURS = 24  # remind every 24 h while a disturbance is open
-NO_DATA = 48 * 3600  # s; alarm after 48 h without new data
 HANG_HOURS = 2  # a run hanging this long is unusual (hangMaxHours overrides)
 REALTIME_AGE = 2 * 3600  # s; realtime files older than this are unusual
 CRON_SILENT = 2 * 3600  # s; no cron run for this long means cron is dead
@@ -52,7 +51,7 @@ BULK_FAILING = 5  # instruments failing at once that count as a pile-up
 # results that count as a failed attempt for the endpoint
 FAILURE_RESULTS = ("connection", "rsync_failed", "partial")
 # results that say the endpoint was reachable
-SUCCESS_RESULTS = ("ok", "remote_dir_missing", "no_new_data")
+SUCCESS_RESULTS = ("ok", "no_new_data")  # the endpoint answered
 
 
 def statePath():
@@ -295,46 +294,75 @@ def sendDueMessages(state, configs, now):
             state["endpoints"][endpoint]["lastMessageAt"] = now.isoformat()
 
 
-def checkNoData(state, configs, statuses, now):
-    """Alarm for instruments that received no new data for 48 h."""
+def dataVerdict(result):
+    """What a run says about the data: False = no new data, True = data
+    arrived, None = nothing (a failed connection, a lock, a cancel: the
+    other alarms are in charge)."""
+    if result == "no_new_data":
+        return False
+    if result in ("ok", "partial"):
+        return True
+    return None
+
+
+def checkData(state, configs, statuses, now):
+    """Alarm for instruments that stop delivering new data.
+
+    Works like the endpoint alerts do for a lost connection: it opens after
+    FAILURES_TO_OPEN runs in a row without new data, reminds at the reminder
+    interval, and resolves after SUCCESSES_TO_CLOSE runs with data. Every
+    run is counted once. All instruments are expected to deliver at each run.
+    """
     for instrument, config in sorted(configs.items()):
         status = statuses.get(instrument) or {}
-        lastDataAt = syncstate.parseIso(status.get("lastDataAt"))
-        if lastDataAt is None:
-            continue  # never transferred data, nothing to compare against
         if status.get("running") and syncstate.heartbeatFresh(status, now):
-            continue  # an active run may still be about to receive data
-        entry = state["noData"].setdefault(
-            instrument, {"open": False, "openedAt": None, "lastMessageAt": None}
-        )
-        age = (now - lastDataAt).total_seconds()
-        if age < NO_DATA:
-            if entry["open"]:
-                entry["open"] = False
-                openedAt = syncstate.parseIso(entry["openedAt"])
-                duration = humanDuration((now - openedAt).total_seconds())
-                deliver(
-                    state,
-                    "no_data_resolve",
-                    "%s new data again, interrupted for %s"
-                    % (instrument, duration),
-                    config.get("channel", ""),
-                    now,
-                    dryRun=state.get("dryRun", True),
-                )
-                entry["lastMessageAt"] = None
+            continue  # a run in progress has no verdict yet
+        entry = state["noData"].setdefault(instrument, {})
+        entry.setdefault("open", False)
+        entry.setdefault("openedAt", None)
+        entry.setdefault("lastMessageAt", None)
+        entry.setdefault("consecutiveFailures", 0)
+        entry.setdefault("consecutiveSuccesses", 0)
+
+        verdict = dataVerdict(status.get("result"))
+        key = status.get("finished") or status.get("heartbeat")
+        countedAs = "%s#data" % instrument
+        if verdict is not None and key and state["counted"].get(countedAs) != key:
+            state["counted"][countedAs] = key
+            if verdict:
+                entry["consecutiveSuccesses"] += 1
+                entry["consecutiveFailures"] = 0
+            else:
+                entry["consecutiveFailures"] += 1
+                entry["consecutiveSuccesses"] = 0
+
+        if not entry["open"] and entry["consecutiveFailures"] >= FAILURES_TO_OPEN:
+            entry.update(open=True, openedAt=now.isoformat(), lastMessageAt=None)
+        if entry["open"] and entry["consecutiveSuccesses"] >= SUCCESSES_TO_CLOSE:
+            openedAt = syncstate.parseIso(entry["openedAt"]) or now
+            deliver(
+                state,
+                "no_data_resolve",
+                "%s new data again, interrupted for %s"
+                % (instrument, humanDuration((now - openedAt).total_seconds())),
+                config.get("channel", ""),
+                now,
+                dryRun=state.get("dryRun", True),
+            )
+            entry.update(open=False, lastMessageAt=None, consecutiveFailures=0)
             continue
-        if not entry["open"]:
-            entry["open"] = True
-            entry["openedAt"] = now.isoformat()
-            entry["lastMessageAt"] = None
-        remindDue = reminderDue(entry["lastMessageAt"], now)
-        if remindDue:
+        if entry["open"] and reminderDue(entry["lastMessageAt"], now):
+            lastDataAt = syncstate.parseIso(status.get("lastDataAt"))
+            since = lastDataAt or syncstate.parseIso(entry["openedAt"]) or now
             deliver(
                 state,
                 "no_data",
                 "%s without new data for %s (last data %s)"
-                % (instrument, humanDuration(age), syncstate.localTime(status.get("lastDataAt"))),
+                % (
+                    instrument,
+                    humanDuration((now - since).total_seconds()),
+                    syncstate.localTime(status.get("lastDataAt")),
+                ),
                 config.get("channel", ""),
                 now,
                 dryRun=state.get("dryRun", True),
@@ -432,7 +460,7 @@ def bulkProblem(statuses, configs=None):
         instrument: status.get("result")
         for instrument, status in sorted(statuses.items())
         if (not configs or instrument in configs)  # no JSON, no instrument
-        and status.get("result") in FAILURE_RESULTS
+        and status.get("result") in FAILURE_RESULTS + ("no_new_data",)
         and not (status.get("running") and syncstate.heartbeatFresh(status))
     }
     if threshold <= 0 or len(failing) < threshold:
@@ -757,7 +785,7 @@ def _evaluate(configs=None, now=None):
     if loaded:
         closeUnusedEndpoints(state, allConfigs)
     sendDueMessages(state, configs, now)
-    checkNoData(state, configs, statuses, now)
+    checkData(state, configs, statuses, now)
     checkRealtimeAge(state, configs, statuses, now, realtimeStatuses=realtimeStatuses)
     checkHanging(state, configs, statuses, now)
     checkPost(state, allConfigs, postStatuses, now)

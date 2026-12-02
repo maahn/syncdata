@@ -220,7 +220,7 @@ One disturbance per endpoint (host and port) instead of one message per instrume
 - messages start with `ERROR:` (a problem, also the reminders) or `RESOLVED:` (the end of a problem), so they can be told apart in the channel
 - reminds every 24 h while open (`alertsReminderHours` in `config.json`, `0` = no reminders, only the open and resolve messages), with the duration in the message
 - a busy lock means "already running" and is never a disturbance
-- 48 h without new data is an alarm of its own (all instruments)
+- no new data is handled like a lost connection: a run that transferred no bytes has the result `no_new_data` (red in the GUI). After 2 such runs in a row the instrument gets an `ERROR:` message ("without new data for ..."), reminders at `alertsReminderHours`, and `RESOLVED:` after 2 runs with data. It assumes that every instrument delivers new data at every run (hourly). A remote folder that does not exist is no error of its own, only the bytes count. Many instruments without data at once also count for the pile-up alarm
 - a run hanging much longer than usual (2 h) is an alarm of its own
 - realtime files that stopped updating are an alarm of their own: newest fetched file older than 2 h (per-instrument override `realtimeMaxAge`, s). Catches frozen sensors that still accept scp connections without producing new files. Resolves on its own when new files arrive
 - the realtime fetches (realtimedata.py) feed the same endpoints

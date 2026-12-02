@@ -204,56 +204,88 @@ def testEndpointsOfOneHostAreGroupedInOneMessage(sandbox, capsys):
 # ------------------------------------------------------------- no data / hang
 
 
-def testNoDataAlarmAfter48Hours(sandbox, capsys):
-    state = alerts.loadState()
-    state["dryRun"] = True
-    statuses = {"a@site": status("ok", lastDataAt=NOW.isoformat())}
+def dataRun(result, minutes, **overrides):
+    """The status of one finished run at NOW + minutes."""
+    when = later(minutes=minutes).isoformat()
+    return {"a@site": status(result, finished=when, heartbeat=when, **overrides)}
+
+
+def testNoDataOpensAfterTwoRunsLikeALostConnection(sandbox, posts):
+    state = armedState()
     configs = {"a@site": config()}
-    alerts.checkNoData(state, configs, statuses, later(hours=1))
-    assert "would send" not in capsys.readouterr().out
-    alerts.checkNoData(state, configs, statuses, later(hours=49))
-    assert "without new data" in capsys.readouterr().out
+    alerts.checkData(state, configs, dataRun("ok", 0, lastDataAt=NOW.isoformat()), later(minutes=1))
+    alerts.checkData(state, configs, dataRun("no_new_data", 60, lastDataAt=NOW.isoformat()), later(minutes=61))
+    assert posts == []  # one run without data is not yet a problem
+    alerts.checkData(state, configs, dataRun("no_new_data", 120, lastDataAt=NOW.isoformat()), later(minutes=121))
+    assert len(posts) == 1
+    assert posts[0]["text"].startswith("ERROR: a@site without new data for 2 h")
+    assert posts[0]["channel"] == "testchannel"
 
 
-def testNoDataResolveWhenDataReturns(sandbox, capsys):
-    state = alerts.loadState()
-    state["dryRun"] = True
+def testNoDataRunsAreCountedOnce(sandbox, posts):
+    state = armedState()
     configs = {"a@site": config()}
-    alerts.checkNoData(
-        state, configs, {"a@site": status("ok", lastDataAt=NOW.isoformat())}, later(hours=49)
-    )
-    capsys.readouterr()
-    fresh = later(hours=50)
-    alerts.checkNoData(
-        state, configs, {"a@site": status("ok", lastDataAt=fresh.isoformat())}, fresh
-    )
-    assert "new data again" in capsys.readouterr().out
+    statuses = dataRun("no_new_data", 60)
+    for minute in (61, 62, 63, 64):  # the same run, evaluated again and again
+        alerts.checkData(state, configs, statuses, later(minutes=minute))
+    assert posts == []
+    assert state["noData"]["a@site"]["consecutiveFailures"] == 1
 
 
-def testNoDataAlarmSparesARunningSync(sandbox, capsys):
-    state = alerts.loadState()
-    state["dryRun"] = True
+def testNoDataRemindsAtTheIntervalAndResolvesAfterTwoRunsWithData(sandbox, posts):
+    state = armedState()
     configs = {"a@site": config()}
-    statuses = {
-        "a@site": status(
-            "running",
-            running=True,
-            heartbeat=later(hours=50).isoformat(),
-            start=later(hours=49).isoformat(),
-            lastDataAt=NOW.isoformat(),
-        )
+    for minute in (60, 120):
+        alerts.checkData(state, configs, dataRun("no_new_data", minute), later(minutes=minute))
+    assert len(posts) == 1
+    alerts.checkData(state, configs, dataRun("no_new_data", 180), later(minutes=180))
+    assert len(posts) == 1  # not again before the reminder interval
+    alerts.checkData(state, configs, dataRun("no_new_data", 24 * 60 + 200), later(minutes=24 * 60 + 200))
+    assert len(posts) == 2
+
+    alerts.checkData(state, configs, dataRun("ok", 1700), later(minutes=1701))
+    assert len(posts) == 2  # one run with data is not yet enough
+    alerts.checkData(state, configs, dataRun("ok", 1760), later(minutes=1761))
+    assert len(posts) == 3
+    assert posts[2]["text"].startswith("RESOLVED: a@site new data again")
+    assert state["noData"]["a@site"]["open"] is False
+
+
+def testOnlyRunsWithAVerdictCountForTheDataAlarm(sandbox, posts):
+    state = armedState()
+    configs = {"a@site": config()}
+    alerts.checkData(state, configs, dataRun("no_new_data", 60), later(minutes=61))
+    # a lost connection, a lock or a cancel say nothing about the data
+    for minute, result in ((120, "connection"), (180, "locked"), (240, "cancelled")):
+        alerts.checkData(state, configs, dataRun(result, minute), later(minutes=minute + 1))
+    assert state["noData"]["a@site"]["consecutiveFailures"] == 1
+    assert posts == []
+    alerts.checkData(state, configs, dataRun("no_new_data", 300), later(minutes=301))
+    assert len(posts) == 1
+
+
+def testNoDataAlarmSparesARunningSync(sandbox, posts):
+    state = armedState()
+    configs = {"a@site": config()}
+    running = {
+        "a@site": status("running", running=True, heartbeat=later(minutes=130).isoformat())
     }
-    alerts.checkNoData(state, configs, statuses, later(hours=50))
-    assert "would send" not in capsys.readouterr().out
+    alerts.checkData(state, configs, running, later(minutes=130))
+    assert state["noData"].get("a@site", {}).get("consecutiveFailures", 0) == 0
+    assert posts == []
 
 
-def testNoDataAlarmIgnoresInstrumentsWithoutData(sandbox, capsys):
-    state = alerts.loadState()
-    state["dryRun"] = True
-    alerts.checkNoData(
-        state, {"a@site": config()}, {"a@site": status("ok", lastDataAt=None)}, later(hours=49)
-    )
-    assert "would send" not in capsys.readouterr().out
+def testNoDataAlarmAlsoForInstrumentsThatNeverHadData(sandbox, posts):
+    state = armedState()
+    configs = {"a@site": config()}
+    for minute in (60, 120):
+        alerts.checkData(state, configs, dataRun("no_new_data", minute, lastDataAt=None), later(minutes=minute))
+    assert len(posts) == 1 and "last data -" in posts[0]["text"]
+
+
+def testNoDataCountsForThePileUp(sandbox):
+    statuses = {"i%i@site" % i: status("no_new_data") for i in range(5)}
+    assert alerts.bulkProblem(statuses)[0] is True
 
 
 # ------------------------------------------------------------ realtime age
