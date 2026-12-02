@@ -35,6 +35,8 @@ import json
 import os
 import re
 
+from filelock import FileLock, Timeout
+
 import syncdata
 import syncstate
 
@@ -639,7 +641,28 @@ def realtimeOutcomes(configs, realtimeStatuses, now):
     return outcomes
 
 
+LOCK_TIMEOUT = 60  # s; another evaluation is allowed this long to finish
+
+
 def evaluate(configs=None, now=None):
+    """Evaluate everything once, one evaluation at a time.
+
+    A sync run evaluates at its end and `syncdata-alerts` runs from its own
+    cron; both read, change and write state/alerts.json, and a long sync
+    easily overlaps the cron job. A lock keeps them apart: an evaluation
+    that cannot get it within LOCK_TIMEOUT is skipped (the one holding it
+    does the work) and returns None.
+    """
+    lock = FileLock("%s/syncdata.alerts.lock" % syncdata.LOCK_DIR, timeout=LOCK_TIMEOUT)
+    try:
+        with lock:
+            return _evaluate(configs, now)
+    except Timeout:
+        print("[alerts] another evaluation is running, skipped")
+        return None
+
+
+def _evaluate(configs=None, now=None):
     """Evaluate everything once. Called after sync runs or by its own cron.
 
     Instruments with "cronEnabled": false in their JSON (GUI [c]) are

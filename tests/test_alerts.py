@@ -837,3 +837,41 @@ def testPostFailureAlertsOpensRemindsAndResolves(sandbox, posts):
 def testPostAlertIgnoresInstrumentsWithoutAJson(sandbox, posts):
     alerts.checkPost(armedState(), {}, {"gone@site": postStatus("failed")}, NOW)
     assert posts == []
+
+
+# ------------------------------------------------------------------- the lock
+
+
+def testEvaluationsAreSerialisedByALock(sandbox, monkeypatch, capsys):
+    from filelock import FileLock
+
+    monkeypatch.setattr(alerts, "LOCK_TIMEOUT", 0.2)
+    holder = FileLock("%s/syncdata.alerts.lock" % syncdata.LOCK_DIR)
+    with holder:  # another evaluation is running
+        assert alerts.evaluate({}) is None
+    assert "another evaluation is running" in capsys.readouterr().out
+    assert not os.path.exists(alerts.statePath())  # nothing was written
+    # free again: evaluates and writes the state
+    assert alerts.evaluate({}) is not None
+    assert os.path.exists(alerts.statePath())
+
+
+def testSecondEvaluationWaitsForTheFirst(sandbox, monkeypatch):
+    import threading
+
+    order = []
+    real = alerts._evaluate
+
+    def slow(configs=None, now=None):
+        order.append("start")
+        time.sleep(0.5)
+        order.append("end")
+        return real(configs, now)
+
+    monkeypatch.setattr(alerts, "_evaluate", slow)
+    threads = [threading.Thread(target=alerts.evaluate, args=({},)) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert order == ["start", "end", "start", "end"]  # never interleaved

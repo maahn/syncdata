@@ -314,7 +314,7 @@ Example crontab entry to fetch real-time data every 10 minutes (at minutes 1, 11
 1-59/10 * * * * /path/to/syncdata-realtime > /path/to/syncdata/logs/realtimedata.log 2>&1
 ```
 
-Recommended extra entries for the alerts (the time-based alarms also run when nothing syncs) and the daily problem check. They run at :10 and :40, away from the sync start at :02: the sync evaluates the alerts itself at its end, and both write `state/alerts.json` (without a lock), so they should not overlap:
+Recommended extra entries for the alerts (the time-based alarms also run when nothing syncs) and the daily problem check. They run at :10 and :40, away from the sync start at :02: the sync evaluates the alerts itself at its end, and both write `state/alerts.json`; a lock (`syncdata.alerts.lock`) keeps them apart, and an evaluation that cannot get it within 60 s is skipped, so the offset only avoids waiting:
 ```cron
 10,40 * * * * /path/to/syncdata-alerts >> /path/to/syncdata/logs/alerts.log 2>&1
 10 7 * * * /path/to/syncdata-alerts --overview >> /path/to/syncdata/logs/alerts.log 2>&1
