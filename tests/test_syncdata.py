@@ -827,3 +827,28 @@ def testLastFileLabelWithoutAFile():
     running = {"start": "x", "lastFile": "d/f.jpg", "lastFileRun": "x", "running": True,
                "heartbeat": syncstate.utcNow().isoformat()}
     assert statusview.lastFileLabel(running)[0] == "f.jpg  (this sync)"
+
+
+def testRealtimeLabelCoversTheStates(sandbox):
+    import statusview
+
+    now = syncstate.utcNow()
+    quick = sandbox / "q"
+    quick.mkdir()
+    config = {"realtimePath": str(quick), "realtimeFiles": ["/r/latest.jpg"]}
+    assert statusview.realtimeLabel({}, None, now) == ("-", "none")
+    assert statusview.realtimeLabel(config, None, now) == ("never fetched", "never")
+
+    target = quick / "latest.jpg"
+    target.write_text("x")
+    age = lambda seconds: os.utime(target, (time.time() - seconds,) * 2)
+    age(270)
+    assert statusview.realtimeLabel(config, {"result": "ok"}, now) == ("ok 4 min", "ok")
+    age(3 * 3600)
+    assert statusview.realtimeLabel(config, {"result": "ok"}, now) == ("STALE 3 h", "stale")
+    # the limit can be set per instrument
+    assert statusview.realtimeLabel(dict(config, realtimeMaxAge=6 * 3600), {"result": "ok"}, now)[1] == "ok"
+    text, kind = statusview.realtimeLabel(config, {"result": "connection"}, now)
+    assert (text, kind) == ("fetch failed (file 3 h old)", "error")
+    running = {"running": True, "heartbeat": now.isoformat()}
+    assert statusview.realtimeLabel(config, running, now) == ("fetching", "running")

@@ -523,7 +523,7 @@ def realtimeFileAge(config, now):
     return max(0.0, now.timestamp() - newest), newestPath
 
 
-def checkRealtimeAge(state, configs, statuses, now):
+def checkRealtimeAge(state, configs, statuses, now, realtimeStatuses=None):
     """Alarm for realtime quicklooks that stopped updating.
 
     Catches instruments that are still reachable but produce no new files: a
@@ -531,7 +531,11 @@ def checkRealtimeAge(state, configs, statuses, now):
     alerts stay quiet. Per-instrument override: "realtimeMaxAge" (s).
     """
     for instrument, config in sorted(configs.items()):
-        status = statuses.get(instrument) or {}
+        # the fetch has its own status (state/realtime/); older callers pass
+        # one dict for both
+        status = (realtimeStatuses if realtimeStatuses is not None else statuses).get(
+            instrument
+        ) or {}
         if status.get("running") and syncstate.heartbeatFresh(status, now):
             continue  # a running fetch may still be about to fetch
         age, newestPath = realtimeFileAge(config, now)
@@ -609,6 +613,16 @@ def outcomesFromStatuses(configs, statuses, now):
     return outcomes
 
 
+def realtimeOutcomes(configs, realtimeStatuses, now):
+    """The outcomes of the realtime fetches. They feed the endpoint alerts
+    like sync runs do, but are counted on their own ("<name>#realtime"): a
+    fetch and a sync of one instrument are different runs."""
+    outcomes = outcomesFromStatuses(configs, realtimeStatuses, now)
+    for outcome in outcomes:
+        outcome["instrument"] += "#realtime"
+    return outcomes
+
+
 def evaluate(configs=None, now=None):
     """Evaluate everything once. Called after sync runs or by its own cron."""
     now = now or syncstate.utcNow()
@@ -622,11 +636,14 @@ def evaluate(configs=None, now=None):
     allConfigs = (
         syncdata.loadInstruments("%s/instruments" % syncdata.ROOT) or configs
     )
-    outcomes = outcomesFromStatuses(configs, statuses, now)
+    realtimeStatuses = syncstate.allRealtimeStatuses()
+    outcomes = outcomesFromStatuses(configs, statuses, now) + realtimeOutcomes(
+        configs, realtimeStatuses, now
+    )
     applyOutcomes(state, outcomes, now, configs)
     sendDueMessages(state, configs, now)
     checkNoData(state, configs, statuses, now)
-    checkRealtimeAge(state, configs, statuses, now)
+    checkRealtimeAge(state, configs, statuses, now, realtimeStatuses=realtimeStatuses)
     checkHanging(state, configs, statuses, now)
     checkCron(state, allConfigs, statuses, now)
     checkBulk(state, allConfigs, statuses, now)

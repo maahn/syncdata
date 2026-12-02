@@ -90,6 +90,35 @@ def severity(status, now=None):
     return "ok"
 
 
+REALTIME_SEVERITY = {"error": "warn", "stale": "warn"}
+
+
+def realtimeLabel(config, realtimeStatus, now=None):
+    """(text, kind) for the REALTIME column.
+
+    The age is the one of the newest fetched quicklook (what alerts.py
+    watches); a failed last fetch shows next to it. kind: ok, running, stale,
+    error, never or none (nothing configured).
+    """
+    now = now or syncstate.utcNow()
+    config = config or {}
+    if not (config.get("realtimeFiles") or config.get("realtimeReport")):
+        return "-", "none"
+    age, _ = alerts.realtimeFileAge(config, now)
+    ageText = humanDuration(age) if age is not None else None
+    if isRunning(realtimeStatus, now):
+        return "fetching", "running"
+    failed = (realtimeStatus or {}).get("result") in ("connection", "rsync_failed")
+    if failed:
+        note = " (file %s old)" % ageText if ageText else ""
+        return "fetch failed%s" % note, "error"
+    if age is None:
+        return "never fetched", "never"
+    if age >= config.get("realtimeMaxAge", alerts.REALTIME_AGE):
+        return "STALE %s" % ageText, "stale"
+    return "ok %s" % ageText, "ok"
+
+
 def lastFileLabel(status, now=None):
     """(text, kind) for the LAST FILE column: the newest transferred file
     without its folder, and whether it came from the last sync or earlier.
@@ -185,6 +214,7 @@ def build(configs=None, now=None):
     if configs is None:
         configs = _loadConfigs()
     statuses = syncstate.allStatuses()
+    realtimeStatuses = syncstate.allRealtimeStatuses()
     alertState = alerts.loadState()
 
     rows = []
@@ -199,13 +229,22 @@ def build(configs=None, now=None):
             if startedAt and (lastCronAt is None or startedAt > lastCronAt):
                 lastCronAt = startedAt
         lastDataAt = syncstate.parseIso((status or {}).get("lastDataAt"))
+        realtimeText, realtimeKind = realtimeLabel(
+            configs.get(instrument), realtimeStatuses.get(instrument), now
+        )
+        rowSeverity = severity(status, now)
+        # a stale or failing realtime fetch lifts a healthy row to a warning
+        if rowSeverity in ("ok", "running", "never") and realtimeKind in ("error", "stale"):
+            rowSeverity = "warn"
         rows.append(
             {
                 "instrument": instrument,
                 "status": statusLabel(status, now),
                 "source": (status or {}).get("source", "-"),
                 "current": currentLabel(status, now),
-                "severity": severity(status, now),
+                "severity": rowSeverity,
+                "realtime": realtimeText,
+                "realtimeKind": realtimeKind,
                 "lastFile": lastFileLabel(status, now)[0],
                 "lastFileKind": lastFileLabel(status, now)[1],
                 "dataAge": (

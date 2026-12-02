@@ -203,6 +203,17 @@ def detailText(instrument):
     Read from state/ and the logs; called in a thread because of NFS.
     """
     raw = syncstate.readStatus(instrument) or {}
+    realtimeStatus = syncstate.readRealtimeStatus(instrument)
+    realtimeText, realtimeKind = statusview.realtimeLabel(
+        statusview._loadConfigs().get(instrument), realtimeStatus
+    )
+    if realtimeKind != "none" and realtimeStatus:
+        # the last fetch: when, and what went wrong
+        realtimeText += "  (fetch %s: %s%s)" % (
+            syncstate.localTime(realtimeStatus.get("finished") or realtimeStatus.get("start"), "%H:%M:%S"),
+            realtimeStatus.get("result") or "-",
+            ", " + realtimeStatus["error"].split("\n")[0][:80] if realtimeStatus.get("error") else "",
+        )
     text = Text()
     text.append("%s\n" % instrument, style="bold")
     if not raw:
@@ -225,6 +236,7 @@ def detailText(instrument):
             ("Path", raw.get("currentPath") or "-", ""),
             ("File", raw.get("currentFile") or "-", ""),
             ("Bytes", statusview.humanBytes(raw.get("bytes") or 0), ""),
+            ("Realtime", realtimeText, REALTIME_STYLES[realtimeKind]),
             ("Last file", statusview.lastFileLabel(raw)[0], ""),
             ("File at", syncstate.localTime(raw.get("lastFileAt")), ""),
             ("Last data", syncstate.localTime(raw.get("lastDataAt")), ""),
@@ -248,6 +260,15 @@ def detailText(instrument):
         text.append("\n".join(handLog) + "\n")
     return text
 
+
+REALTIME_STYLES = {
+    "ok": "",
+    "running": "green",
+    "stale": "bold yellow",
+    "error": "bold yellow",
+    "never": "dim",
+    "none": "dim",
+}
 
 SEVERITY_STYLES = {
     "error": "bold red",
@@ -291,7 +312,7 @@ class SyncTui(App):
     def on_mount(self) -> None:
         table = self.query_one("#instruments", DataTable)
         table.cursor_type = "row"
-        for column in ("INSTRUMENT", "STATUS", "SOURCE", "CURRENT / LAST", "LAST FILE"):
+        for column in ("INSTRUMENT", "STATUS", "REALTIME", "SOURCE", "CURRENT / LAST", "LAST FILE"):
             table.add_column(column, key=column)
         self.refreshData()
         self.set_interval(1.5, self.refreshData)
@@ -350,6 +371,7 @@ class SyncTui(App):
             table.add_row(
                 row["instrument"],
                 Text(row["status"], style=style),
+                Text(row["realtime"], style=REALTIME_STYLES[row["realtimeKind"]]),
                 row["source"],
                 Text(row["current"], style=style),
                 # dim when it came from an earlier sync, not the last one

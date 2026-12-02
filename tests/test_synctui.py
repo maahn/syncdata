@@ -242,7 +242,7 @@ def testProblemsComeFirstAndAreColoured(sandbox):
         statusCell = table.get_row_at(0)[1]
         assert statusCell.style == "bold red"
         # the reason is in the table, not only in the dialog
-        assert "rsync: boom" in table.get_row_at(0)[3]
+        assert "rsync: boom" in table.get_row_at(0)[4]
 
     run(scenario)
 
@@ -258,8 +258,9 @@ def testLastFileColumnReplacesTheDataAge(sandbox):
 
     async def scenario(app, pilot):
         table = app.query_one("#instruments")
-        assert [str(c.label) for c in table.columns.values()][-1] == "LAST FILE"
-        cells = {table.get_row_at(i)[0]: table.get_row_at(i)[4] for i in range(table.row_count)}
+        labels = [str(c.label) for c in table.columns.values()]
+        assert labels[-1] == "LAST FILE" and "REALTIME" in labels
+        cells = {table.get_row_at(i)[0]: table.get_row_at(i)[5] for i in range(table.row_count)}
         assert str(cells["a@site"]) == "f_0042.jpg  (last sync)"  # no folder
         assert str(cells["b@site"]) == "old.jpg  (earlier)"
         assert cells["a@site"].style == "" and cells["b@site"].style == "dim"
@@ -594,3 +595,45 @@ def testKeysWithoutInstruments(sandbox, monkeypatch):
 
     run(scenario)  # a notice, no crash
     assert processes == []
+
+
+def testRealtimeColumnAndDetail(sandbox):
+    import json
+    import time as timemod
+
+    quick = sandbox / "quicklooks"
+    quick.mkdir()
+    newest = quick / "latest.jpg"
+    newest.write_text("x")
+    old = timemod.time() - 3 * 3600
+    os.utime(newest, (old, old))  # three hours old: stale
+    directory = sandbox / "instruments"
+    directory.mkdir(exist_ok=True)
+    (directory / "inst@site.json").write_text(
+        json.dumps(
+            {
+                "instrument": "inst@site",
+                "user": "u",
+                "host": "h.invalid",
+                "sshOptions": "-p 22",
+                "realtimePath": str(quick),
+                "realtimeFiles": ["/remote/latest.jpg"],
+            }
+        )
+    )
+    syncstate.writeStatus("inst@site", status())
+    syncstate.writeStatus(
+        "realtime/inst@site",
+        status(source="realtime", result="ok", error=None),
+    )
+
+    async def scenario(app, pilot):
+        table = app.query_one("#instruments")
+        cell = table.get_row_at(0)[2]
+        assert str(cell).startswith("STALE 3 h")
+        # a stale fetch lifts the healthy row to a warning
+        assert table.get_row_at(0)[1].style == "yellow"
+        text = detail(app)
+        assert "Realtime:" in text and "STALE 3 h" in text and "fetch" in text
+
+    run(scenario)

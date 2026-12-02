@@ -165,6 +165,24 @@ def readStatus(instrument):
         return None
 
 
+def readRealtimeStatus(instrument):
+    """The status of the last realtime fetch of one instrument, or None."""
+    return readStatus("realtime/%s" % instrument)
+
+
+def allRealtimeStatuses():
+    """The realtime fetch statuses, by instrument (state/realtime/*.json)."""
+    statuses = {}
+    for path in glob.glob(os.path.join(stateDir(), "realtime", "*.json")):
+        instrument = os.path.splitext(os.path.basename(path))[0]
+        try:
+            with open(path) as f:
+                statuses[instrument] = json.load(f)
+        except Exception:
+            continue
+    return statuses
+
+
 def allStatuses():
     """Read every instrument status. alerts.json is not a status.
 
@@ -258,8 +276,11 @@ class StatusTracker:
     than the staleness threshold.
     """
 
-    def __init__(self, instrument, source="", mode=""):
+    def __init__(self, instrument, source="", mode="", realtime=False):
         self.instrument = instrument
+        # the realtime fetch has a status of its own, so it does not
+        # overwrite the status of the data sync
+        self.statusName = "realtime/%s" % instrument if realtime else instrument
         self.fields = {"source": source, "mode": mode, "running": False}
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -267,7 +288,7 @@ class StatusTracker:
 
     def begin(self):
         """Write the running status and start the heartbeat thread."""
-        carried = readStatus(self.instrument) or {}
+        carried = readStatus(self.statusName) or {}
         self.fields.update(
             {
                 "start": utcNow().isoformat(),
@@ -313,7 +334,7 @@ class StatusTracker:
     def _write(self):
         fields = dict(self.fields)
         fields["heartbeat"] = utcNow().isoformat()
-        writeStatus(self.instrument, fields)
+        writeStatus(self.statusName, fields)
 
     def update(self, **fields):
         with self._lock:
@@ -357,12 +378,12 @@ class StatusTracker:
         Never hides an active run: another process may hold the lock, and
         its status must stay visible in the GUI.
         """
-        carried = readStatus(self.instrument) or {}
+        carried = readStatus(self.statusName) or {}
         if carried.get("running") and heartbeatFresh(carried):
             appendEvent("locked", self.instrument, "already running")
             return
         writeStatus(
-            self.instrument,
+            self.statusName,
             {
                 "source": self.fields.get("source"),
                 "mode": self.fields.get("mode"),

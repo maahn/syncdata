@@ -227,7 +227,7 @@ Until `"alertsDryRun": false` is set in `config.json`, messages that would be se
 
 ## Run Status (state/)
 
-Every sync and realtime fetch writes its status to `state/<instrument>.json`, and one line per event goes to `state/events.jsonl`. The status files are written atomically (temporary file, fsync, rename), and a status problem never stops a sync. A PID is only meaningful together with its hostname, and readers have to tolerate delays because `state/` lives on NFS. The terminal GUI and `syncdata.py status` read only this directory.
+Every sync writes its status to `state/<instrument>.json`, every realtime fetch to `state/realtime/<instrument>.json` (a status of its own, so a fetch does not overwrite the status of the data sync), and one line per event goes to `state/events.jsonl`. The status files are written atomically (temporary file, fsync, rename), and a status problem never stops a sync. A PID is only meaningful together with its hostname, and readers have to tolerate delays because `state/` lives on NFS. The terminal GUI and `syncdata.py status` read only this directory.
 
 ## Terminal GUI (synctui.py)
 
@@ -237,9 +237,9 @@ Run it on the server via ssh (`pip install -e .` first, then `syncdata-tui` — 
 syncdata   running: 2   disturbances: 2   last cron: 13:04 (11 min)
 hyy :2204/:2205  Connection refused  for 23 h  5 instr. (visss1.., visss2..)  reported
 pile-up: 6 instruments failing at once: visss1_.., visss2_.., ...
-INSTRUMENT            STATUS       SOURCE  CURRENT / LAST                    LAST FILE
-visss3_leader_data    conn. error  cron    for 14 h  Connection refused      f_0031.jpg  (earlier)
-visss2_leader_data    running      cron    2026/11/05  142 MB  f_0042.jpg    f_0042.jpg  (this sync)
+INSTRUMENT            STATUS       REALTIME  SOURCE  CURRENT / LAST                    LAST FILE
+visss3_leader_data    conn. error  STALE 3 h cron    for 14 h  Connection refused      f_0031.jpg  (earlier)
+visss2_leader_data    running      ok 4 min  cron    2026/11/05  142 MB  f_0042.jpg    f_0042.jpg  (this sync)
 ─ visss3_leader_data ───────────────────────────────────────
 Status:   conn. error    Result: connection
 Last error: Connection refused
@@ -247,7 +247,7 @@ Recent events: ...
 [s] Sync 3 days [S] 2 months [x] Stop [l] Log [e] Events [a] Silence [m] Mute alerts [u] Unmute [q] Quit
 ```
 
-Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. The detail pane below the list follows the cursor and updates every 1.5 s: status, current file, the whole last error, the instrument's recent events and the log of syncs started from the GUI. The LAST FILE column shows the newest transferred file without its folder; "(last sync)" / "(this sync)" means it came from the latest run, "(earlier)" (dimmed) from a previous one. All times are shown in the local time zone of the machine.
+Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. The detail pane below the list follows the cursor and updates every 1.5 s: status, current file, the whole last error, the instrument's recent events and the log of syncs started from the GUI. The REALTIME column shows the last realtime fetch together with the age of the newest fetched quicklook: `ok 4 min`, `STALE 3 h` (older than `realtimeMaxAge`, default 2 h), `fetch failed (file 3 h old)`, `fetching`, `never fetched`, or `-` when the instrument has no realtime configuration; a stale or failing fetch turns a healthy row yellow. The LAST FILE column shows the newest transferred file without its folder; "(last sync)" / "(this sync)" means it came from the latest run, "(earlier)" (dimmed) from a previous one. All times are shown in the local time zone of the machine.
 
 | Key | Action |
 |-----|--------|

@@ -46,13 +46,15 @@ syncstate.ROOT = ROOT
 def getRealtimeData(inst, kwargs):
     """Fetch the realtime files and reports of one instrument.
 
-    Writes the run status under state/, like a data sync does, so the GUI
-    shows the fetch. Quicklooks and status files are not instrument data,
-    so the no-data alarm is not touched.
+    Writes the run status under state/realtime/ (a status of its own, apart
+    from the data sync) so the GUI shows the fetch. Quicklooks and status
+    files are not instrument data, so the no-data alarm is not touched.
     """
     assert "realtimePath" in kwargs.keys()
 
-    tracker = syncstate.StatusTracker(inst, source="realtime", mode="realtime")
+    tracker = syncstate.StatusTracker(
+        inst, source="realtime", mode="realtime", realtime=True
+    )
 
     def fetch():
         parser = argparse.ArgumentParser()

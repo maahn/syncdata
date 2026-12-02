@@ -105,7 +105,7 @@ def testStatusIsWrittenOnSuccess(sandbox, monkeypatch):
     monkeypatch.setattr(realtimedata, "createSSHClient", fakeClient())
     patchScp(monkeypatch)
     assert realtimedata.getRealtimeData("inst@site", config()) == 0
-    status = syncstate.readStatus("inst@site")
+    status = syncstate.readRealtimeStatus("inst@site")
     assert status["result"] == "ok"
     assert status["source"] == "realtime"
     assert status["mode"] == "realtime"
@@ -117,7 +117,7 @@ def testStatusIsWrittenOnSuccess(sandbox, monkeypatch):
 def testStatusRecordsConnectionFailure(sandbox, monkeypatch):
     monkeypatch.setattr(realtimedata, "createSSHClient", fakeClient(fail=True))
     assert realtimedata.getRealtimeData("inst@site", config()) == 1
-    status = syncstate.readStatus("inst@site")
+    status = syncstate.readRealtimeStatus("inst@site")
     assert status["result"] == "connection"
     assert "cannot connect" in status["error"]
 
@@ -126,7 +126,7 @@ def testScpFailureIsAConnectionProblem(sandbox, monkeypatch):
     monkeypatch.setattr(realtimedata, "createSSHClient", fakeClient())
     patchScp(monkeypatch, fail=True)
     assert realtimedata.getRealtimeData("inst@site", config()) == 1
-    assert syncstate.readStatus("inst@site")["result"] == "connection"
+    assert syncstate.readRealtimeStatus("inst@site")["result"] == "connection"
 
 
 def testPortComesFromSshOptions(sandbox, monkeypatch):
@@ -144,11 +144,25 @@ def testRealtimeFailureFeedsTheEndpointAlerts(sandbox, monkeypatch):
     realtimedata.getRealtimeData("inst@site", config())
     import alerts
 
-    outcomes = alerts.outcomesFromStatuses(
-        {"inst@site": config()}, syncstate.allStatuses(), syncstate.utcNow()
+    outcomes = alerts.realtimeOutcomes(
+        {"inst@site": config()}, syncstate.allRealtimeStatuses(), syncstate.utcNow()
     )
     assert outcomes[0]["ok"] is False
     assert outcomes[0]["endpoint"] == "host.invalid:2200"
+    # counted on their own, apart from the sync runs of the instrument
+    assert outcomes[0]["instrument"] == "inst@site#realtime"
+
+
+def testRealtimeFetchLeavesTheDataStatusAlone(sandbox, monkeypatch):
+    syncstate.writeStatus("inst@site", {"result": "ok", "source": "cron", "running": False})
+    monkeypatch.setattr(realtimedata, "createSSHClient", fakeClient(fail=True))
+    realtimedata.getRealtimeData("inst@site", config())
+    assert syncstate.readStatus("inst@site")["source"] == "cron"
+    assert "inst@site" not in [
+        name for name in syncstate.allStatuses() if "realtime" in name
+    ]
+    assert list(syncstate.allStatuses()) == ["inst@site"]  # no phantom instrument
+    assert syncstate.readRealtimeStatus("inst@site")["result"] == "connection"
 
 
 def testStatusSurvivesABrokenStateDir(sandbox, monkeypatch):

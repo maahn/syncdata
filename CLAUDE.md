@@ -36,6 +36,7 @@ This is an automated rsync-based synchronization tool for scientific instrument 
    - Until `"alertsDryRun": false` is set in config.json, alerts.py only logs what it would send
 
 4. **statusview.py** - Shared view data (plain strings, no textual)
+   - The REALTIME column (`realtimeLabel`): last fetch result plus the age of the newest quicklook against `realtimeMaxAge` (ok / STALE / fetch failed / fetching / never fetched / -); a stale or failing fetch lifts a healthy row to a warning
    - Builds the summary, per-instrument rows (sorted problems first, with a `severity`) and disturbance lines (endpoints with their instruments, silent cron, pile-up) used by the GUI and `syncdata.py status`
 
 5. **synctui.py** - Terminal GUI (textual)
@@ -48,7 +49,7 @@ This is an automated rsync-based synchronization tool for scientific instrument 
 6. **realtimedata.py** - Real-time status fetcher
    - Runs standalone (`syncdata-realtime`, own 10-min cron) or via `syncdata realtime [instrument]`
    - Uses SCP (via paramiko) to fetch status files and reports
-   - Writes its run status to `state/` like a data sync does (source "realtime"), so the GUI shows the fetch
+   - Writes its run status to `state/realtime/<instrument>.json` (a status of its own, so the data status is not overwritten; `StatusTracker(..., realtime=True)`), and the GUI shows it in the REALTIME column; its outcomes still feed the endpoint alerts (counted as `<instrument>#realtime`)
    - Loads the instrument configs via the shared `syncdata.loadInstruments` (unreadable ones are reported and skipped); keeps its own `ROOT` module global
    - Configured via optional `realtimeFiles`, `realtimeReport`, and `realtimePath` keys in instrument JSON
 
