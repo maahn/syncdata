@@ -132,64 +132,12 @@ def testAppShowsDisturbances(sandbox):
 # ------------------------------------------------------------- key bindings
 
 
-def testAcknowledgeKeyWritesTheState(sandbox):
-    syncstate.writeStatus("inst@site", status())
-    state = alerts.loadState()
-    state["endpoints"]["host.invalid:2200"] = {
-        "open": True,
-        "consecutiveFailures": 2,
-        "consecutiveSuccesses": 0,
-        "openedAt": "2026-11-06T08:00:00+00:00",
-        "lastFailureAt": "2026-11-06T08:00:00+00:00",
-        "lastReason": "Connection refused",
-        "lastMessageAt": None,
-        "acknowledged": False,
-    }
-    alerts.saveState(state)
-
-    async def scenario(app, pilot):
-        await pilot.press("a")
-        await pilot.pause()
-        assert alerts.loadState()["endpoints"]["host.invalid:2200"]["acknowledged"] is True
-
-    run(scenario)
 
 
-def testMuteKeyWritesMutedUntil(sandbox):
-    async def scenario(app, pilot):
-        await pilot.press("m")
-        await pilot.pause()
-        assert alerts.loadState()["mutedUntil"]
-
-    run(scenario)
 
 
-def testMuteIsShownAndUnmuteRemovesIt(sandbox):
-    syncstate.writeStatus("inst@site", status())
-
-    async def scenario(app, pilot):
-        summary = lambda: str(app.query_one("#summary").content)
-        assert "MUTED" not in summary()
-        await pilot.press("m")
-        await settle(app, pilot)
-        assert "ALERTS MUTED until" in summary()
-        await pilot.press("u")
-        await settle(app, pilot)
-        assert "MUTED" not in summary()
-        assert alerts.loadState()["mutedUntil"] is None
-        await pilot.press("u")  # nothing to unmute: only a notice
-        await pilot.pause()
-
-    run(scenario)
 
 
-def testExpiredMuteIsNotShown(sandbox):
-    state = alerts.loadState()
-    state["mutedUntil"] = (syncstate.utcNow() - __import__("datetime").timedelta(hours=1)).isoformat()
-    alerts.saveState(state)
-    import statusview
-
-    assert statusview.build(configs={})["mutedText"] is None
 
 
 def testLogAndEventViewersOpen(sandbox):
@@ -635,5 +583,19 @@ def testRealtimeColumnAndDetail(sandbox):
         assert table.get_row_at(0)[1].style == "yellow"
         text = detail(app)
         assert "Realtime:" in text and "STALE 3 h" in text and "fetch" in text
+
+    run(scenario)
+
+
+def testNoAcknowledgeOrMuteKeys(sandbox):
+    syncstate.writeStatus("inst@site", status())
+
+    async def scenario(app, pilot):
+        keys = {binding[0] for binding in synctui.SyncTui.BINDINGS}
+        assert not keys & {"a", "m", "u"}
+        for key in ("a", "m", "u"):
+            await pilot.press(key)  # nothing happens
+        await pilot.pause()
+        assert "MUTED" not in str(app.query_one("#summary").content)
 
     run(scenario)

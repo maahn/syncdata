@@ -214,14 +214,14 @@ Failed syncs or zero-byte transfers can be reported to a Mattermost channel. Con
 One disturbance per endpoint (host and port) instead of one message per instrument and run:
 
 - opens after 2 failed runs in a row, closes after 2 successful ones
-- reminds every 24 h while open, with the duration in the message
+- reminds every 24 h while open (`alertsReminderHours` in `config.json`, `0` = no reminders, only the open and resolve messages), with the duration in the message
 - a busy lock means "already running" and is never a disturbance
 - 48 h without new data is an alarm of its own (all instruments)
 - a run hanging much longer than usual (2 h) is an alarm of its own
 - realtime quicklooks that stopped updating are an alarm of their own: newest fetched file older than 2 h (per-instrument override `realtimeMaxAge`, s). Catches frozen sensors that still accept scp connections without producing new files. Resolves on its own when new quicklooks arrive
 - the realtime fetches (realtimedata.py) feed the same endpoints
 
-Until `"alertsDryRun": false` is set in `config.json`, messages that would be sent are only printed into the history log. `alerts.py --replay logs/` simulates the new logic on recorded history logs, so the message count can be compared before arming. The GUI keys `[a]` (silence the daily reminders of all open disturbances), `[m]` (mute alerts for 12 h) and `[u]` (unmute) control the messages. Mute switches off all Mattermost messages from the alerts for 12 h; what would have been sent meanwhile is only logged, not sent later. While muted the summary line shows a yellow "ALERTS MUTED until ..." notice.
+Until `"alertsDryRun": false` is set in `config.json`, messages that would be sent are only printed into the history log. `alerts.py --replay logs/` simulates the new logic on recorded history logs, so the message count can be compared before arming. There are no mute or acknowledge keys: to stop the alerts of an instrument that is gone for longer, move its JSON file out of `instruments/` (manually); to stop all of them, set `"alertsDryRun": true`; to get fewer reminders, set `alertsReminderHours` (`0` = none).
 
 `alerts.py --overview` reports problems to Mattermost - only when something is wrong (an open disturbance or no new data for a day); everything fine means no message.
 
@@ -244,7 +244,7 @@ visss2_leader_data    running      ok 4 min  cron    2026/11/05  142 MB  f_0042.
 Status:   conn. error    Result: connection
 Last error: Connection refused
 Recent events: ...
-[s] Sync 3 days [S] 2 months [x] Stop [l] Log [e] Events [a] Silence [m] Mute alerts [u] Unmute [q] Quit
+[s] Sync 3 days [S] 2 months [x] Stop [l] Log [e] Events [q] Quit
 ```
 
 Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. The detail pane below the list follows the cursor and updates every 1.5 s: status, current file, the whole last error, the instrument's recent events and the log of syncs started from the GUI. The REALTIME column shows the last realtime fetch together with the age of the newest fetched quicklook: `ok 4 min`, `STALE 3 h` (older than `realtimeMaxAge`, default 2 h), `fetch failed (file 3 h old)`, `fetching`, `never fetched`, or `-` when the instrument has no realtime configuration; a stale or failing fetch turns a healthy row yellow. The LAST FILE column shows the newest transferred file without its folder; "(last sync)" / "(this sync)" means it came from the latest run, "(earlier)" (dimmed) from a previous one. All times are shown in the local time zone of the machine.
@@ -255,8 +255,6 @@ Problems come first and are coloured (red error, yellow warning, green running);
 | `F` | Sync ALL data of the selected instrument (complete remote tree, can take hours); starts at once |
 | `x` | Stop its running sync (result `cancelled`, only on the host the sync runs on) |
 | `l` / `e` | Full history log / events (Back button or Esc closes) |
-| `a` | Silence the daily reminders of all open disturbances, for all instruments at once (they stay listed as "silenced", the "resolved" message is still sent, a new disturbance is announced as usual) |
-| `m` / `u` | Mute alerts for 12 h (no Mattermost messages from the alerts, none sent later; a yellow notice shows in the summary) / unmute |
 | `q` | Quit |
 
 Syncs started from the GUI run detached and survive closing the GUI; the output goes to `logs/hand_<instrument>.log`.
@@ -275,6 +273,7 @@ cp config.json.example config.json
 | `smtpServer`, `smtpPort` | SMTP server for e-mail notifications (default: `localhost`, `25`) |
 | `senderEmail`, `smtpPassword` | Sender address and optional SMTP password |
 | `root` | Base directory containing `instruments/` and `logs/` (default: found by searching upwards from the modules for `config.json`) |
+| `alertsReminderHours` | Hours between reminders for a disturbance that stays open (default `24`; `0` = no reminders, only the open and resolve messages) |
 | `alertsDryRun` | `true` (default): alerts.py only logs what it would send and the per-run messages stay active. `false`: arm the endpoint alerts |
 | `cronMaxAge` | Seconds without any cron run before the cron alarm opens (default `7200`; only when cron statuses exist) |
 | `alertsBulkThreshold` | Number of instruments failing at once that count as a pile-up and send one summary message (default `5`, `0` switches it off) |

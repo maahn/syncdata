@@ -40,10 +40,9 @@ import syncstate
 
 FAILURES_TO_OPEN = 2  # failed runs in a row before a disturbance opens
 SUCCESSES_TO_CLOSE = 2  # successful runs in a row before it closes
-REMINDER = 24 * 3600  # s; remind every 24 h while a disturbance is open
+REMINDER_HOURS = 24  # remind every 24 h while a disturbance is open
 NO_DATA = 48 * 3600  # s; alarm after 48 h without new data
 HANG = 2 * 3600  # s; a run hanging this long is unusual
-MUTE = 12 * 3600  # s; [m] in the GUI mutes messages for 12 h
 REALTIME_AGE = 2 * 3600  # s; quicklooks older than this are unusual
 CRON_SILENT = 2 * 3600  # s; no cron run for this long means cron is dead
 BULK_FAILING = 5  # instruments failing at once that count as a pile-up
@@ -71,7 +70,6 @@ def loadState():
     state.setdefault("counted", {})
     state.setdefault("cron", {})
     state.setdefault("bulk", {})
-    state.setdefault("mutedUntil", None)
     return state
 
 
@@ -140,21 +138,25 @@ def humanDuration(seconds):
     return "%i d" % (hours // 24)
 
 
-def muted(state, now):
-    until = syncstate.parseIso(state.get("mutedUntil"))
-    return until is not None and until > now
+def reminderDue(lastMessageAt, now):
+    """Is a message due? The first one always; then every alertsReminderHours
+    (config.json, default 24); 0 means no reminders, only open and resolve."""
+    last = syncstate.parseIso(lastMessageAt)
+    if last is None:
+        return True
+    hours = syncdata.CONFIG.get("alertsReminderHours", REMINDER_HOURS)
+    return hours > 0 and (now - last).total_seconds() >= hours * 3600
 
 
 def deliver(state, kind, text, channels, now, dryRun):
     """Log a message, and post it to Mattermost once alerts are armed.
 
-    A missing channel and an active mute mean the message is only logged.
+    A missing channel means the message is only logged.
     """
     if type(channels) is str:
         channels = [channels]
     channels = [channel for channel in channels if channel]
-    silent = dryRun or muted(state, now)
-    if channels and not silent:
+    if channels and not dryRun:
         for channel in channels:
             syncdata.sendToMattermost("syncdata", channel, text)
         syncstate.appendEvent(
@@ -162,8 +164,6 @@ def deliver(state, kind, text, channels, now, dryRun):
         )
     else:
         prefix = "alerts dry-run" if dryRun else "alerts"
-        if muted(state, now) and not dryRun:
-            prefix = "alerts muted until %s" % state.get("mutedUntil")
         print(
             "[%s] would send to %s: %s"
             % (prefix, ", ".join(channels) or "<no channel>", text)
@@ -184,11 +184,9 @@ def _endpointState(state, endpoint):
             "lastFailureAt": None,
             "lastReason": None,
             "lastMessageAt": None,
-            "acknowledged": False,
         },
     )
     entry.setdefault("lastMessageAt", None)
-    entry.setdefault("acknowledged", False)
     return entry
 
 
@@ -221,7 +219,6 @@ def applyOutcomes(state, outcomes, now, configs=None, deliverFn=deliver):
                     openedAt = syncstate.parseIso(entry["openedAt"])
                     duration = humanDuration((now - openedAt).total_seconds())
                     entry["open"] = False
-                    entry["acknowledged"] = False
                     entry["lastMessageAt"] = None
                     resolves.append((outcome["endpoint"], duration))
                     deliverFn(
@@ -254,11 +251,8 @@ def sendDueMessages(state, configs, now):
     for endpoint, entry in sorted(state["endpoints"].items()):
         if not entry["open"]:
             continue
-        remindDue = entry["lastMessageAt"] is None or (
-            (now - syncstate.parseIso(entry["lastMessageAt"])).total_seconds()
-            >= REMINDER
-        )
-        if remindDue and not entry["acknowledged"]:
+        remindDue = reminderDue(entry["lastMessageAt"], now)
+        if remindDue:
             due.append(endpoint)
 
     groups = {}
@@ -328,10 +322,7 @@ def checkNoData(state, configs, statuses, now):
             entry["open"] = True
             entry["openedAt"] = now.isoformat()
             entry["lastMessageAt"] = None
-        remindDue = entry["lastMessageAt"] is None or (
-            (now - syncstate.parseIso(entry["lastMessageAt"])).total_seconds()
-            >= REMINDER
-        )
+        remindDue = reminderDue(entry["lastMessageAt"], now)
         if remindDue:
             deliver(
                 state,
@@ -360,10 +351,7 @@ def checkHanging(state, configs, statuses, now):
         age = (now - startedAt).total_seconds()
         if age < HANG:
             continue
-        remindDue = entry["lastMessageAt"] is None or (
-            (now - syncstate.parseIso(entry["lastMessageAt"])).total_seconds()
-            >= REMINDER
-        )
+        remindDue = reminderDue(entry["lastMessageAt"], now)
         if remindDue:
             deliver(
                 state,
@@ -445,23 +433,12 @@ def bulkProblem(statuses):
 def _singleAlarm(state, key, active, now, channels, kind, text, resolveText):
     """One alarm without a subject: opens, reminds every 24 h, resolves.
 
-    An acknowledged alarm stays open but sends no reminders.
     """
     entry = state.setdefault(key, {})
     if active:
         if not entry.get("open"):
-            entry.update(
-                open=True,
-                openedAt=now.isoformat(),
-                lastMessageAt=None,
-                acknowledged=False,
-            )
-        last = syncstate.parseIso(entry.get("lastMessageAt"))
-        due = last is None or (
-            not entry.get("acknowledged")
-            and (now - last).total_seconds() >= REMINDER
-        )
-        if due:
+            entry.update(open=True, openedAt=now.isoformat(), lastMessageAt=None)
+        if reminderDue(entry.get("lastMessageAt"), now):
             deliver(state, kind, text, channels, now, dryRun=state.get("dryRun", True))
             entry["lastMessageAt"] = now.isoformat()
     elif entry.get("open"):
@@ -475,7 +452,7 @@ def _singleAlarm(state, key, active, now, channels, kind, text, resolveText):
             now,
             dryRun=state.get("dryRun", True),
         )
-        entry.update(open=False, lastMessageAt=None, acknowledged=False)
+        entry.update(open=False, lastMessageAt=None)
 
 
 def checkCron(state, configs, statuses, now):
@@ -566,10 +543,7 @@ def checkRealtimeAge(state, configs, statuses, now, realtimeStatuses=None):
             entry["open"] = True
             entry["openedAt"] = now.isoformat()
             entry["lastMessageAt"] = None
-        remindDue = entry["lastMessageAt"] is None or (
-            (now - syncstate.parseIso(entry["lastMessageAt"])).total_seconds()
-            >= REMINDER
-        )
+        remindDue = reminderDue(entry["lastMessageAt"], now)
         if remindDue:
             deliver(
                 state,
@@ -649,49 +623,6 @@ def evaluate(configs=None, now=None):
     checkBulk(state, allConfigs, statuses, now)
     saveState(state)
     return state
-
-
-def acknowledgeAll(now=None):
-    """[a] in the GUI: stop reminders for everything that is open."""
-    now = now or syncstate.utcNow()
-    state = loadState()
-    count = 0
-    for entry in state["endpoints"].values():
-        if entry["open"] and not entry["acknowledged"]:
-            entry["acknowledged"] = True
-            count += 1
-    for entries in (state["noData"], state["realtime"], state["hanging"]):
-        for entry in entries.values():
-            if entry.get("open", False) and not entry.get("acknowledged", False):
-                entry["acknowledged"] = True
-                count += 1
-    for key in ("cron", "bulk"):
-        entry = state[key]
-        if entry.get("open") and not entry.get("acknowledged"):
-            entry["acknowledged"] = True
-            count += 1
-    saveState(state)
-    return count
-
-
-def unmute():
-    """[u] in the GUI: messages are sent again. True when it was muted."""
-    state = loadState()
-    wasMuted = muted(state, syncstate.utcNow())
-    state["mutedUntil"] = None
-    saveState(state)
-    return wasMuted
-
-
-def mute(now=None, hours=MUTE):
-    """[m] in the GUI: no Mattermost messages from the alerts for the next hours.
-
-    What would have been sent meanwhile is only logged, not sent later."""
-    now = now or syncstate.utcNow()
-    state = loadState()
-    state["mutedUntil"] = (now + datetime.timedelta(seconds=hours)).isoformat()
-    saveState(state)
-    return state["mutedUntil"]
 
 
 # --------------------------------------------------------------------- replay

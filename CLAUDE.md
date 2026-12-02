@@ -28,8 +28,8 @@ This is an automated rsync-based synchronization tool for scientific instrument 
 
 3. **alerts.py** - Endpoint alerts, replay and problem report
    - One disturbance per endpoint (host:port) instead of one message per instrument and run
-   - Opens after 2 failed runs in a row, closes after 2 successes, reminds every 24 h with the duration
-   - A dead cron (no run for `cronMaxAge`, default 2 h) and a pile-up (`alertsBulkThreshold`, default 5, instruments failing at once) are single alarms to the overview channel; they remind every 24 h, resolve with a message and honour acknowledge/mute
+   - Opens after 2 failed runs in a row, closes after 2 successes, reminds every `alertsReminderHours` (default 24, `0` = never) with the duration; there is no acknowledge or mute (move the instrument JSON away to stop its alerts)
+   - A dead cron (no run for `cronMaxAge`, default 2 h) and a pile-up (`alertsBulkThreshold`, default 5, instruments failing at once) are single alarms to the overview channel; they remind every 24 h, resolve with a message
    - 48 h without new data, runs hanging longer than 2 h and realtime quicklooks older than 2 h (`realtimeMaxAge` override) are alarms of their own
    - State in `state/alerts.json` so cron runs survive
    - `--replay logs/` simulates the logic on recorded history logs; `--overview` reports problems to Mattermost (only when something is wrong, not daily)
@@ -42,7 +42,7 @@ This is an automated rsync-based synchronization tool for scientific instrument 
 5. **synctui.py** - Terminal GUI (textual)
    - Reads only `state/` every 1.5 s, never syncs and never locks
    - List on top, detail pane below that follows the cursor and refreshes every 1.5 s (status, current file, whole error, the instrument's recent events, log of GUI-started syncs); the log and events viewers are modal with a Back button
-   - Key bindings: s sync 3 days, S sync 2 months, F sync all data (starts at once, can take hours), x stop (SIGTERM to the run, which kills rsync and writes the result `cancelled`; only on the host that runs it), l log, e events, a silence reminders (acknowledge), m mute alerts (12 h, shown in the summary), u unmute, q quit; started syncs run detached (`start_new_session=True`)
+   - Key bindings: s sync 3 days, S sync 2 months, F sync all data (starts at once, can take hours), x stop (SIGTERM to the run, which kills rsync and writes the result `cancelled`; only on the host that runs it), l log, e events, q quit; started syncs run detached (`start_new_session=True`)
    - state/ is read in worker threads (NFS) and not while a viewer is open; the cursor stays on the same instrument when rows are re-sorted
    - Disturbances sit above the table
 

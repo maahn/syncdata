@@ -164,46 +164,10 @@ def testReminderOnlyEvery24Hours(sandbox, capsys):
     assert "would send" in capsys.readouterr().out
 
 
-def testAcknowledgedDisturbancesDoNotRemind(sandbox, capsys):
-    state = alerts.loadState()
-    state["dryRun"] = True
-    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", False, "1")], NOW)
-    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", False, "2")], later(minutes=5))
-    alerts.sendDueMessages(state, {"a@site": config()}, later(minutes=5))
-    capsys.readouterr()
-    alerts.acknowledgeAll(later(minutes=6))
-    state = alerts.loadState()
-    state["dryRun"] = True
-    alerts.sendDueMessages(state, {"a@site": config()}, later(hours=30))
-    assert "would send" not in capsys.readouterr().out
 
 
-def testResolveMessageEvenWhenAcknowledged(sandbox, capsys):
-    state = alerts.loadState()
-    state["dryRun"] = True
-    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", False, "1")], NOW)
-    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", False, "2")], later(minutes=5))
-    alerts.sendDueMessages(state, {"a@site": config()}, later(minutes=5))
-    alerts.saveState(state)  # persist the open disturbance, as evaluate() does
-    alerts.acknowledgeAll(later(minutes=6))
-    state = alerts.loadState()
-    state["dryRun"] = True
-    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", True, "3")], later(hours=30))
-    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", True, "4")], later(hours=30, minutes=1))
-    assert "reachable again" in capsys.readouterr().out
 
 
-def testMuteSuppressesMessagesButNotLogging(sandbox, capsys, posts):
-    state = alerts.loadState()
-    state["dryRun"] = False
-    alerts.mute(NOW)
-    state = alerts.loadState()
-    state["dryRun"] = False
-    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", False, "1")], NOW)
-    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", False, "2")], later(minutes=5))
-    alerts.sendDueMessages(state, {"a@site": config()}, later(minutes=5))
-    assert posts == []
-    assert "alerts muted until" in capsys.readouterr().out
 
 
 def testMessageWithoutChannelIsLoggedOnly(sandbox, capsys, posts):
@@ -730,14 +694,6 @@ def testSilentCronOpensRemindsAndResolves(sandbox, posts):
     assert state["cron"]["open"] is False
 
 
-def testSilentCronAcknowledgedSendsNoReminder(sandbox, posts):
-    configs = {"a@site": config()}
-    statuses = {"a@site": cronStatus(NOW)}
-    state = armedState()
-    alerts.checkCron(state, configs, statuses, later(hours=3))
-    state["cron"]["acknowledged"] = True
-    alerts.checkCron(state, configs, statuses, later(hours=30))
-    assert len(posts) == 1
 
 
 def testNoCronStatusMeansNoCronAlarm(sandbox, posts):
@@ -795,18 +751,54 @@ def testRunningInstrumentsDoNotCountForThePileUp(sandbox):
     assert "i0@site" not in names
 
 
-def testAcknowledgeAllCoversCronAndPileUp(sandbox):
-    state = alerts.loadState()
-    state["cron"] = {"open": True, "acknowledged": False}
-    state["bulk"] = {"open": True, "acknowledged": False}
-    alerts.saveState(state)
-    assert alerts.acknowledgeAll() == 2
-    assert alerts.loadState()["cron"]["acknowledged"] is True
+# ------------------------------------------------------------ reminder interval
 
 
-def testUnmuteSendsMessagesAgain(sandbox, posts):
-    alerts.mute(syncstate.utcNow())
-    assert alerts.muted(alerts.loadState(), syncstate.utcNow())
-    assert alerts.unmute() is True
-    assert not alerts.muted(alerts.loadState(), syncstate.utcNow())
-    assert alerts.unmute() is False  # was not muted
+def openedEndpoint(posts):
+    state = armedState()
+    configs = {"a@site": config()}
+    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", False, "1")], NOW)
+    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", False, "2")], later(minutes=5))
+    alerts.sendDueMessages(state, configs, later(minutes=5))
+    return state, configs
+
+
+def testRemindersComeEvery24HoursByDefault(sandbox, posts):
+    state, configs = openedEndpoint(posts)
+    assert len(posts) == 1  # the opening message
+    alerts.sendDueMessages(state, configs, later(hours=23))
+    assert len(posts) == 1
+    alerts.sendDueMessages(state, configs, later(hours=25))
+    assert len(posts) == 2
+
+
+def testReminderIntervalIsConfigurable(sandbox, posts, monkeypatch):
+    monkeypatch.setitem(syncdata.CONFIG, "alertsReminderHours", 48)
+    state, configs = openedEndpoint(posts)
+    alerts.sendDueMessages(state, configs, later(hours=25))
+    assert len(posts) == 1
+    alerts.sendDueMessages(state, configs, later(hours=49))
+    assert len(posts) == 2
+
+
+def testZeroHoursMeansOpenAndResolveOnly(sandbox, posts, monkeypatch):
+    monkeypatch.setitem(syncdata.CONFIG, "alertsReminderHours", 0)
+    state, configs = openedEndpoint(posts)
+    alerts.sendDueMessages(state, configs, later(hours=100))
+    assert len(posts) == 1  # no reminder, ever
+    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", True, "3")], later(hours=101))
+    alerts.applyOutcomes(
+        state, [outcome("hyy.invalid:2204", True, "4")], later(hours=101, minutes=1),
+        configs=configs,
+    )
+    assert any("reachable again" in post["text"] for post in posts)
+
+
+def testOtherAlarmsHonourTheReminderInterval(sandbox, posts, monkeypatch):
+    monkeypatch.setitem(syncdata.CONFIG, "alertsReminderHours", 0)
+    configs = {"a@site": config()}
+    statuses = {"a@site": cronStatus(NOW)}
+    state = armedState()
+    alerts.checkCron(state, configs, statuses, later(hours=3))
+    alerts.checkCron(state, configs, statuses, later(hours=60))
+    assert len(posts) == 1  # the alarm itself, no reminders

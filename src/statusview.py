@@ -192,9 +192,8 @@ def disturbanceLines(alertState, configs, now=None):
             if syncstate.parseIso(entry.get("openedAt"))
         )
         since = humanDuration((now - openedAt).total_seconds())
-        acknowledged = all(entry.get("acknowledged") for endpoint, entry in entries)
         lines.append(
-            "%s %s  %s  for %s  %i instr. (%s)  %s"
+            "%s %s  %s  for %s  %i instr. (%s)"
             % (
                 label,
                 ports,
@@ -202,7 +201,6 @@ def disturbanceLines(alertState, configs, now=None):
                 since,
                 len(instruments),
                 shown,
-                "silenced" if acknowledged else "reported",
             )
         )
     return lines
@@ -278,25 +276,13 @@ def build(configs=None, now=None):
         lastCron,
         " (SILENT!)" if cronSilent else "",
     )
-    mutedUntil = alertState.get("mutedUntil")
-    mutedText = None
-    if mutedUntil and syncstate.parseIso(mutedUntil) > now:
-        mutedText = "ALERTS MUTED until %s" % syncstate.localTime(
-            mutedUntil, "%d.%m. %H:%M"
-        )
-    baseSummary = summary
-    if mutedText:
-        summary += "   " + mutedText
 
     return {
         "summary": summary,
-        "summaryBase": baseSummary,  # without the mute notice, the GUI styles it
-        "mutedText": mutedText,
         "rows": sorted(
             rows, key=lambda row: (SEVERITY_ORDER[row["severity"]], row["instrument"])
         ),
         "disturbances": disturbances,
-        "mutedUntil": mutedUntil,
         "alertState": alertState,
         "statuses": statuses,
         "empty": not statuses and not alertState.get("endpoints"),
