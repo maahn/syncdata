@@ -962,7 +962,7 @@ def testStatusviewHidesInstrumentsWithoutAJsonAndMarksPausedOnes(sandbox):
     assert len(statusview.build(configs={})["rows"]) == 3
 
 
-def testPausedInstrumentIsSortedLastAndNeverRaisesAlarms(sandbox):
+def testPausedInstrumentStaysInPlaceAndNeverRaisesAlarms(sandbox):
     import alerts
     import statusview
 
@@ -971,7 +971,8 @@ def testPausedInstrumentIsSortedLastAndNeverRaisesAlarms(sandbox):
     syncstate.writeStatus("a@site", dict(failing))
     syncstate.writeStatus("b@site", dict(failing))
     view = statusview.build(configs={"a@site": {"cronEnabled": False}, "b@site": {}})
-    assert [row["instrument"] for row in view["rows"]] == ["b@site", "a@site"]
+    assert [row["instrument"] for row in view["rows"]] == ["a@site", "b@site"]  # alphabetical
+    assert [row["severity"] for row in view["rows"]] == ["paused", "error"]
     # pile-up counts only active instruments with a JSON
     syncdata.CONFIG["alertsBulkThreshold"] = 2
     try:

@@ -81,8 +81,8 @@ def testAppRendersRowsFromStateFiles(sandbox):
     async def scenario(app, pilot):
         table = app.query_one("#instruments")
         rows = [table.get_row_at(i)[0] for i in range(table.row_count)]
-        # the running instrument comes before the one that finished fine
-        assert rows == ["other@site", "inst@site"]
+        # alphabetical, whatever the state
+        assert rows == ["inst@site", "other@site"]
         summary = str(app.query_one("#summary").content)
         assert "running: 1" in summary
         disturbances = str(app.query_one("#disturbances").content)
@@ -177,7 +177,7 @@ def testBackButtonClosesTheLogViewer(sandbox):
     run(scenario)
 
 
-def testProblemsComeFirstAndAreColoured(sandbox):
+def testRowsAreAlphabeticalAndColouredByState(sandbox):
     syncstate.writeStatus("a_ok@site", status())
     syncstate.writeStatus("b_run@site", status(running=True, result="running"))
     syncstate.writeStatus("c_bad@site", status(result="rsync_failed", error="rsync: boom"))
@@ -186,11 +186,10 @@ def testProblemsComeFirstAndAreColoured(sandbox):
     async def scenario(app, pilot):
         table = app.query_one("#instruments")
         rows = [table.get_row_at(i)[0] for i in range(table.row_count)]
-        assert rows == ["c_bad@site", "d_warn@site", "b_run@site", "a_ok@site"]
-        statusCell = table.get_row_at(0)[1]
-        assert statusCell.style == "bold red"
+        assert rows == ["a_ok@site", "b_run@site", "c_bad@site", "d_warn@site"]
+        assert table.get_row_at(2)[1].style == "bold red"  # c_bad
         # the reason is in the table, not only in the dialog
-        assert "rsync: boom" in table.get_row_at(0)[4]
+        assert "rsync: boom" in table.get_row_at(2)[4]
 
     run(scenario)
 
@@ -269,7 +268,7 @@ def testCursorStaysOnTheSameInstrument(sandbox):
     async def scenario(app, pilot):
         await pilot.press("down", "down")
         assert app.selectedInstrument() == "c@site"
-        # c fails: the sort moves it to the top, the cursor follows it
+        # c fails and the table is rebuilt: the cursor stays on c
         syncstate.writeStatus("c@site", status(result="rsync_failed"))
         app.refreshData()
         await settle(app, pilot)
@@ -621,8 +620,8 @@ def testCronKeyDeactivatesAndReactivates(sandbox):
         assert str(first[1]) == "paused" and first[1].style == "magenta"
         assert first[0].style == "magenta"  # the name is coloured too
         assert "OUT of the cron syncs" in detail(app)
-        # paused rows sit at the end; manual sync still works for them
-        assert [str(table.get_row_at(i)[0]) for i in range(table.row_count)] == ["b@site", "a@site"]
+        # paused rows keep their alphabetical place; manual sync still works for them
+        assert [str(table.get_row_at(i)[0]) for i in range(table.row_count)] == ["a@site", "b@site"]
         await pilot.press("c")
         await settle(app, pilot)
         assert "cronEnabled" not in json.loads((directory / "a@site.json").read_text())
@@ -701,7 +700,7 @@ def testPostColumnShowsTheScriptResult(sandbox):
         assert str(cells["a@site"]) == "FAILED (exit 3)" and cells["a@site"].style == "bold red"
         assert str(cells["b@site"]).startswith("ok ") and str(cells["b@site"]).endswith("ago")
         assert str(cells["c@site"]) == "-"  # no postProcess configured
-        # a failed script lifts the row, which sorts to the top; the detail pane has the error
+        # a failed script is listed above the table; the detail pane has the error
         assert str(table.get_row_at(0)[0]) == "a@site"
         assert "no space left" in detail(app) and "Post-processing error" in detail(app)
         summary = str(app.query_one("#disturbances").content)

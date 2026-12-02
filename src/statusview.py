@@ -70,17 +70,6 @@ def statusLabel(status, now=None):
     }.get(result, "-")
 
 
-# how a row is sorted and coloured: problems first, then what needs a look
-SEVERITY_ORDER = {
-    "error": 0,
-    "warn": 1,
-    "never": 2,
-    "running": 3,
-    "ok": 4,
-    "paused": 5,  # deactivated instruments sit at the end
-}
-
-
 def severity(status, now=None):
     """error / warn / never / running / ok for one instrument status."""
     if not status:
@@ -337,9 +326,8 @@ def build(configs=None, now=None):
 
     return {
         "summary": summary,
-        "rows": sorted(
-            rows, key=lambda row: (SEVERITY_ORDER[row["severity"]], row["instrument"])
-        ),
+        # alphabetical: the rows keep their place, the colour shows the problem
+        "rows": sorted(rows, key=lambda row: row["instrument"].lower()),
         "disturbances": disturbances,
         "alertState": alertState,
         "statuses": statuses,
