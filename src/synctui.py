@@ -339,7 +339,7 @@ class SyncTui(App):
     def on_mount(self) -> None:
         table = self.query_one("#instruments", DataTable)
         table.cursor_type = "row"
-        for column in ("INSTRUMENT", "STATUS", "REALTIME", "POST", "SOURCE", "CURRENT / LAST", "LAST FILE"):
+        for column in ("INSTRUMENT", "STATUS", "POST", "SOURCE", "CURRENT / LAST", "LAST FILE", "REALTIME"):
             table.add_column(column, key=column)
         self.refreshData()
         self.set_interval(1.5, self.refreshData)
@@ -394,12 +394,12 @@ class SyncTui(App):
                 # a deactivated instrument is magenta all along the row
                 Text(row["instrument"], style=style) if row["disabled"] else row["instrument"],
                 Text(row["status"], style=style),
-                Text(row["realtime"], style=REALTIME_STYLES[row["realtimeKind"]]),
                 Text(row["post"], style=POST_STYLES[row["postKind"]]),
                 row["source"],
                 Text(row["current"], style=style),
                 # dim when it came from an earlier sync, not the last one
                 Text(row["lastFile"], style="dim" if row["lastFileKind"] != "run" else ""),
+                Text(row["realtime"], style=REALTIME_STYLES[row["realtimeKind"]]),
                 key=row["instrument"],
             )
         if selected is not None:

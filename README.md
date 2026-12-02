@@ -257,9 +257,9 @@ Run it on the server via ssh (`pip install -e .` first, then `syncdata-tui` — 
 syncdata   running: 2   disturbances: 2   last cron: 13:04 (11 min)
 hyy :2204/:2205  Connection refused  for 23 h  5 instr. (visss1.., visss2..)  reported
 pile-up: 6 instruments failing at once: visss1_.., visss2_.., ...
-INSTRUMENT            STATUS       REALTIME  SOURCE  CURRENT / LAST                    LAST FILE
-visss3_leader_data    conn. error  STALE 3 h cron    for 14 h  Connection refused      f_0031.jpg  (earlier)
-visss2_leader_data    running      ok 4 min  cron    2026/11/05  142 MB  f_0042.jpg    f_0042.jpg  (this sync)
+INSTRUMENT            STATUS       POST      SOURCE  CURRENT / LAST                    LAST FILE                  REALTIME
+visss3_leader_data    conn. error  -         cron    for 14 h  Connection refused      f_0031.jpg  (earlier)    STALE 3 h
+visss2_leader_data    running      ok 2 min ago cron 2026/11/05  142 MB  f_0042.jpg    f_0042.jpg  (this sync)  ok 4 min
 ─ visss3_leader_data ───────────────────────────────────────
 Status:   conn. error    Result: connection
 Last error: Connection refused
@@ -267,7 +267,7 @@ Recent events: ...
 [s] Sync 3 days [S] 2 months [x] Stop [l] Log [e] Events [q] Quit
 ```
 
-Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. The detail pane below the list follows the cursor and updates every 1.5 s: status, current file, the whole last error, the instrument's recent events and the log of syncs started from the GUI. The REALTIME column shows the last realtime fetch together with the age of the newest fetched realtime file: `ok 4 min`, `STALE 3 h` (older than `realtimeMaxAge`, default 2 h), `fetch failed (file 3 h old)`, `fetching`, `never fetched`, or `-` when the instrument has no realtime configuration; a stale or failing fetch turns a healthy row yellow. The POST column shows the post-processing script of the instrument (`postProcess`): `ok 3 min ago`, `FAILED (exit 1)`, `TIMEOUT`, `running`, `never ran`, or `-`; a failure turns the row yellow, is listed above the table and is alerted. The LAST FILE column shows the newest transferred file without its folder; "(last sync)" / "(this sync)" means it came from the latest run, "(earlier)" (dimmed) from a previous one. All times are shown in the local time zone of the machine.
+Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. The detail pane below the list follows the cursor and updates every 1.5 s: status, current file, the whole last error, the instrument's recent events and the log of syncs started from the GUI. The REALTIME column (the last one) shows the last realtime fetch together with the age of the newest fetched realtime file: `ok 4 min`, `STALE 3 h` (older than `realtimeMaxAge`, default 2 h), `fetch failed (file 3 h old)`, `fetching`, `never fetched`, or `-` when the instrument has no realtime configuration; a stale or failing fetch turns a healthy row yellow. The POST column shows the post-processing script of the instrument (`postProcess`): `ok 3 min ago`, `FAILED (exit 1)`, `TIMEOUT`, `running`, `never ran`, or `-`; a failure turns the row yellow, is listed above the table and is alerted. The LAST FILE column shows the newest transferred file without its folder; "(last sync)" / "(this sync)" means it came from the latest run, "(earlier)" (dimmed) from a previous one. All times are shown in the local time zone of the machine.
 
 | Key | Action |
 |-----|--------|

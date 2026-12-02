@@ -190,7 +190,7 @@ def testProblemsComeFirstAndAreColoured(sandbox):
         statusCell = table.get_row_at(0)[1]
         assert statusCell.style == "bold red"
         # the reason is in the table, not only in the dialog
-        assert "rsync: boom" in table.get_row_at(0)[5]
+        assert "rsync: boom" in table.get_row_at(0)[4]
 
     run(scenario)
 
@@ -207,8 +207,8 @@ def testLastFileColumnReplacesTheDataAge(sandbox):
     async def scenario(app, pilot):
         table = app.query_one("#instruments")
         labels = [str(c.label) for c in table.columns.values()]
-        assert labels[-1] == "LAST FILE" and "REALTIME" in labels
-        cells = {table.get_row_at(i)[0]: table.get_row_at(i)[6] for i in range(table.row_count)}
+        assert labels[-1] == "REALTIME" and labels[-2] == "LAST FILE"
+        cells = {table.get_row_at(i)[0]: table.get_row_at(i)[5] for i in range(table.row_count)}
         assert str(cells["a@site"]) == "f_0042.jpg  (last sync)"  # no folder
         assert str(cells["b@site"]) == "old.jpg  (earlier)"
         assert cells["a@site"].style == "" and cells["b@site"].style == "dim"
@@ -577,7 +577,7 @@ def testRealtimeColumnAndDetail(sandbox):
 
     async def scenario(app, pilot):
         table = app.query_one("#instruments")
-        cell = table.get_row_at(0)[2]
+        cell = table.get_row_at(0)[6]
         assert str(cell).startswith("STALE 3 h")
         # a stale fetch lifts the healthy row to a warning
         assert table.get_row_at(0)[1].style == "yellow"
@@ -697,7 +697,7 @@ def testPostColumnShowsTheScriptResult(sandbox):
 
     async def scenario(app, pilot):
         table = app.query_one("#instruments")
-        cells = {str(table.get_row_at(i)[0]): table.get_row_at(i)[3] for i in range(table.row_count)}
+        cells = {str(table.get_row_at(i)[0]): table.get_row_at(i)[2] for i in range(table.row_count)}
         assert str(cells["a@site"]) == "FAILED (exit 3)" and cells["a@site"].style == "bold red"
         assert str(cells["b@site"]).startswith("ok ") and str(cells["b@site"]).endswith("ago")
         assert str(cells["c@site"]) == "-"  # no postProcess configured

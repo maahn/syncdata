@@ -873,14 +873,14 @@ def statusMode():
     print(view["summary"])
     for row in view["rows"]:
         print(
-            "%-30s %-15s %-22s %-5s %-22s %s"
+            "%-30s %-15s %-5s %-22s %-30s %s"
             % (
                 row["instrument"],
                 row["status"],
-                row["realtime"],
                 row["source"],
                 row["current"],
                 row["lastFile"],
+                row["realtime"],
             )
         )
     print("")
