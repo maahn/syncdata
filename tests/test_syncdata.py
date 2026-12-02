@@ -844,7 +844,7 @@ def testRealtimeLabelCoversTheStates(sandbox):
     age = lambda seconds: os.utime(target, (time.time() - seconds,) * 2)
     age(270)
     assert statusview.realtimeLabel(config, {"result": "ok"}, now) == ("ok 4 min", "ok")
-    age(3 * 3600)
+    age(3 * 3600 + 60)
     assert statusview.realtimeLabel(config, {"result": "ok"}, now) == ("STALE 3 h", "stale")
     # the limit can be set per instrument
     assert statusview.realtimeLabel(dict(config, realtimeMaxAge=6 * 3600), {"result": "ok"}, now)[1] == "ok"
