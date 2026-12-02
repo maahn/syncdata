@@ -872,7 +872,7 @@ def testDeactivatedInstrumentSkipsTheCronAndAllModes(
     instrument, writeInstruments, runMain, tmp_path
 ):
     twoInstrumentsOnDisk(instrument, writeInstruments, tmp_path)
-    syncstate.setDisabled("testinst@site", True)
+    syncstate.setCronEnabled("testinst@site", False)
     for mode in ("cron", "hourly", "daily"):
         (tmp_path / "rsync_calls.txt").write_text("")
         runMain(mode)
@@ -886,25 +886,56 @@ def testDeactivatedInstrumentStillSyncsByHand(
     instrument, writeInstruments, runMain, tmp_path
 ):
     twoInstrumentsOnDisk(instrument, writeInstruments, tmp_path)
-    syncstate.setDisabled("testinst@site", True)
+    syncstate.setCronEnabled("testinst@site", False)
     runMain("testinst@site", "--days", "1")
     calls = rsyncCalls(tmp_path)
     assert calls and all("/data/" in call for call in calls)
     assert runStatus()["result"] == "ok"
     # and it is back in the cron when re-enabled
-    syncstate.setDisabled("testinst@site", False)
+    syncstate.setCronEnabled("testinst@site", True)
     (tmp_path / "rsync_calls.txt").write_text("")
     runMain("hourly")
     assert any("/data/" in call for call in rsyncCalls(tmp_path))
 
 
-def testDisabledFileSurvivesGarbage(sandbox):
-    (sandbox / "state").mkdir(exist_ok=True)
-    (sandbox / "state" / "disabled.json").write_text("not json")
-    assert syncstate.disabledInstruments() == {}
-    assert syncstate.setDisabled("a@site", True) is True
-    assert "a@site" in syncstate.disabledInstruments()
-    assert syncstate.setDisabled("a@site", False) is False
+def testCronEnabledIsEditedInTheJsonAndKeepsItsLayout(sandbox):
+    directory = sandbox / "instruments"
+    directory.mkdir(exist_ok=True)
+    path = directory / "a@site.json"
+    original = '{\n    "user": "u",\n    "host": "h",\n    "note": "ä",\n    "sshOptions": "-p 22"\n}\n'
+    path.write_text(original)
+    assert syncstate.setCronEnabled("a@site", False) is False
+    text = path.read_text()
+    import json as jsonlib
+
+    data = jsonlib.loads(text)
+    assert data["cronEnabled"] is False
+    assert list(data)[:4] == ["user", "host", "note", "sshOptions"]  # order kept
+    assert '\n    "user": "u",' in text and "ä" in text and text.endswith("\n}\n")
+    assert syncstate.cronDisabled(data)
+    # back in: the key is removed again, the file is as it was
+    assert syncstate.setCronEnabled("a@site", True) is True
+    assert path.read_text() == original
+    assert list(directory.glob(".*tmp")) == []  # no temp file left
+
+
+def testCronDisabledAcceptsWhatAnEditorWrites():
+    for value in (False, "false", "False", "no", "off", 0):
+        assert syncstate.cronDisabled({"cronEnabled": value}), value
+    for value in (True, "true", 1, None):
+        assert not syncstate.cronDisabled({"cronEnabled": value}), value
+    assert not syncstate.cronDisabled({}) and not syncstate.cronDisabled(None)
+
+
+def testSetCronEnabledFailsCleanly(sandbox):
+    with pytest.raises(OSError):
+        syncstate.setCronEnabled("missing@site", False)  # no such JSON
+    directory = sandbox / "instruments"
+    directory.mkdir(exist_ok=True)
+    (directory / "bad@site.json").write_text("not json")
+    with pytest.raises(ValueError):
+        syncstate.setCronEnabled("bad@site", False)
+    assert (directory / "bad@site.json").read_text() == "not json"  # untouched
 
 
 def testStatusviewHidesInstrumentsWithoutAJsonAndMarksPausedOnes(sandbox):
@@ -915,8 +946,7 @@ def testStatusviewHidesInstrumentsWithoutAJsonAndMarksPausedOnes(sandbox):
         syncstate.writeStatus(
             name, {"result": "ok", "running": False, "finished": now, "heartbeat": now, "source": "cron", "start": now}
         )
-    configs = {"a@site": {}, "b@site": {}}
-    syncstate.setDisabled("b@site", True)
+    configs = {"a@site": {}, "b@site": {"cronEnabled": False}}
     view = statusview.build(configs=configs)
     assert [row["instrument"] for row in view["rows"]] == ["a@site", "b@site"]  # gone@site is hidden
     paused = view["rows"][1]
@@ -933,8 +963,7 @@ def testPausedInstrumentIsSortedLastAndNeverRaisesAlarms(sandbox):
     failing = {"result": "rsync_failed", "running": False, "finished": old, "heartbeat": old, "start": old, "source": "cron"}
     syncstate.writeStatus("a@site", dict(failing))
     syncstate.writeStatus("b@site", dict(failing))
-    syncstate.setDisabled("a@site", True)
-    view = statusview.build(configs={"a@site": {}, "b@site": {}})
+    view = statusview.build(configs={"a@site": {"cronEnabled": False}, "b@site": {}})
     assert [row["instrument"] for row in view["rows"]] == ["b@site", "a@site"]
     # pile-up counts only active instruments with a JSON
     syncdata.CONFIG["alertsBulkThreshold"] = 2
@@ -965,13 +994,13 @@ def testEvaluateIgnoresDeactivatedInstrumentsAndClosesUnusedEndpoints(
     assert state["endpoints"][endpoint]["open"] is True
     sent = len(posts)
 
-    syncstate.setDisabled("testinst@site", True)
+    syncstate.setCronEnabled("testinst@site", False)
     syncstate.writeStatus(
         "testinst@site",
         {"result": "rsync_failed", "running": False, "finished": "k9",
          "heartbeat": old, "start": old, "source": "cron"},
     )
-    alerts.evaluate(configs)
+    alerts.evaluate()
     state = alerts.loadState()
     assert state["endpoints"][endpoint]["open"] is False  # nobody active uses it
     assert len(posts) == sent  # closed silently: no resolve message either

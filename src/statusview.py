@@ -227,7 +227,7 @@ def build(configs=None, now=None):
     }
     realtimeStatuses = syncstate.allRealtimeStatuses()
     alertState = alerts.loadState()
-    disabled = syncstate.disabledInstruments()
+    disabled = {name for name, config in configs.items() if syncstate.cronDisabled(config)}
 
     rows = []
     running = 0
@@ -316,15 +316,23 @@ CONFIG_CACHE_SECONDS = 30
 
 def _loadConfigs():
     """The instrument configs, cached for a while: the GUI asks every 1.5 s
-    and the files live on NFS. A new or removed file changes the directory
-    mtime and drops the cache at once."""
+    and the files live on NFS. Reading them again is only needed when the
+    directory or one of the files changed (stat is cheap), so an edit in an
+    editor shows up at once."""
     import syncdata
 
     directory = "%s/instruments" % syncdata.ROOT
     try:
-        key = (directory, os.stat(directory).st_mtime_ns)
+        stamps = tuple(
+            sorted(
+                (entry.name, entry.stat().st_mtime_ns, entry.stat().st_size)
+                for entry in os.scandir(directory)
+                if entry.name.endswith("json")
+            )
+        )
+        key = (directory, os.stat(directory).st_mtime_ns, stamps)
     except OSError:
-        key = (directory, None)
+        key = (directory, None, ())
     now = time.monotonic()
     if _configCache["key"] == key and now - _configCache["at"] < CONFIG_CACHE_SECONDS:
         return _configCache["configs"]

@@ -14,6 +14,7 @@ instrument shows its status, the last error, events and logs in the pane below;
 a sync started from here runs detached and survives closing the GUI.
 """
 
+import json
 import os
 import signal
 import socket
@@ -216,11 +217,10 @@ def detailText(instrument):
         )
     text = Text()
     text.append("%s\n" % instrument, style="bold")
-    paused = syncstate.disabledInstruments().get(instrument)
-    if paused is not None:
+    if syncstate.cronDisabled(statusview._loadConfigs().get(instrument)):
         text.append(
-            "Cron:     OUT of the cron syncs since %s - only manual syncs run; "
-            "[c] puts it back\n" % syncstate.localTime((paused or {}).get("since")),
+            "Cron:     OUT of the cron syncs (\"cronEnabled\": false in the JSON) - "
+            "only manual syncs run; [c] puts it back\n",
             style="magenta",
         )
     if not raw:
@@ -465,13 +465,19 @@ class SyncTui(App):
         except Exception:
             self.notify("no instrument selected", severity="warning")
             return
-        now = instrument not in syncstate.disabledInstruments()
-        syncstate.setDisabled(instrument, now)
+        try:
+            with open(syncstate.instrumentFile(instrument)) as f:
+                currentlyOut = syncstate.cronDisabled(json.load(f))
+            # out of the cron -> put it back; in the cron -> take it out
+            enabled = syncstate.setCronEnabled(instrument, currentlyOut)
+        except (OSError, ValueError) as err:
+            self.notify("cannot change %s.json: %s" % (instrument, err), severity="error")
+            return
         self.notify(
-            "%s is out of the cron syncs now (manual syncs still work); [c] puts it back"
-            % instrument
-            if now
-            else "%s is back in the cron syncs" % instrument
+            "%s is back in the cron syncs" % instrument
+            if enabled
+            else "%s is out of the cron syncs now (manual syncs still work); "
+            '[c] puts it back ("cronEnabled": false in its JSON)' % instrument
         )
         self.refreshData()
         self.refreshDetail()

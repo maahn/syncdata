@@ -247,7 +247,7 @@ def testAllModeSkipsDeactivatedInstruments(sandbox, monkeypatch):
     instrumentDir.mkdir()
     (instrumentDir / "inst@site.json").write_text(json.dumps(config()))
     (instrumentDir / "other@site.json").write_text(json.dumps(config(instrument="other@site")))
-    syncstate.setDisabled("inst@site", True)
+    syncstate.setCronEnabled("inst@site", False)
     realtimedata.main()
     assert len(calls) == 1  # only other@site
     calls.clear()

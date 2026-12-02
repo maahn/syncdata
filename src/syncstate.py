@@ -22,6 +22,7 @@ import datetime
 import glob
 import json
 import os
+import re
 import signal
 import socket
 import threading
@@ -165,33 +166,56 @@ def readStatus(instrument):
         return None
 
 
-def disabledPath():
-    return os.path.join(stateDir(), "disabled.json")
+def cronDisabled(config):
+    """True when the instrument JSON says "cronEnabled": false.
 
-
-def disabledInstruments():
-    """The instruments taken out of the automatic (cron) syncs, by name.
-
-    Manual syncs still work. Unreadable or missing file: none are disabled.
+    Such an instrument is skipped by every automatic run (cron, and
+    daily/hourly/realtime for all); naming it still syncs it by hand.
     """
-    try:
-        with open(disabledPath()) as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+    value = (config or {}).get("cronEnabled", True)
+    if isinstance(value, str):
+        return value.strip().lower() in ("false", "no", "off", "0")
+    return isinstance(value, (bool, int)) and not value
 
 
-def setDisabled(instrument, disabled):
-    """Take an instrument out of the cron syncs, or put it back. Returns the
-    new state of that instrument (True = disabled)."""
-    data = disabledInstruments()
-    if disabled:
-        data[instrument] = {"since": utcNow().isoformat(), "hostname": socket.gethostname()}
+def instrumentFile(instrument):
+    return os.path.join(ROOT, "instruments", "%s.json" % instrument)
+
+
+def setCronEnabled(instrument, enabled):
+    """Switch an instrument in or out of the automatic syncs by editing its
+    JSON: "cronEnabled": false, or the key removed again. Other keys, their
+    order and the indentation stay; the file is replaced atomically, so a
+    running cron never reads half a file. Raises OSError/ValueError when the
+    file is missing, unreadable or not writable. Returns the new state."""
+    path = instrumentFile(instrument)
+    with open(path) as f:
+        text = f.read()
+    data = json.loads(text)
+    if enabled:
+        data.pop("cronEnabled", None)
     else:
-        data.pop(instrument, None)
-    writeJson(disabledPath(), data)
-    return instrument in disabledInstruments()
+        data["cronEnabled"] = False
+    match = re.search(r"\n([ \t]+)\"", text)  # the indentation the file uses
+    indent = match.group(1) if match else (2 if "\n" in text.strip() else None)
+    out = json.dumps(data, indent=indent, ensure_ascii=False)
+    if text.endswith("\n"):
+        out += "\n"
+    tmp = os.path.join(
+        os.path.dirname(path),
+        ".%s.%s.%i.tmp" % (os.path.basename(path), socket.gethostname(), os.getpid()),
+    )
+    try:
+        with open(tmp, "w") as f:
+            f.write(out)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    return not cronDisabled(data)
 
 
 def readRealtimeStatus(instrument):
@@ -221,7 +245,7 @@ def allStatuses():
     statuses = {}
     for path in glob.glob(os.path.join(stateDir(), "*.json")):
         instrument = os.path.splitext(os.path.basename(path))[0]
-        if instrument in ("alerts", "disabled"):  # not instrument statuses
+        if instrument in ("alerts", "disabled"):  # not instrument statuses ("disabled": an older version)
             continue
         try:
             with open(path) as f:

@@ -616,7 +616,7 @@ def testCronKeyDeactivatesAndReactivates(sandbox):
         assert [table.get_row_at(i)[0] for i in range(table.row_count)] == ["a@site", "b@site"]
         await pilot.press("c")
         await settle(app, pilot)
-        assert "a@site" in syncstate.disabledInstruments()
+        assert json.loads((directory / "a@site.json").read_text())["cronEnabled"] is False
         first = table.get_row_at(table.get_row_index("a@site"))
         assert str(first[1]) == "paused" and first[1].style == "magenta"
         assert first[0].style == "magenta"  # the name is coloured too
@@ -625,7 +625,7 @@ def testCronKeyDeactivatesAndReactivates(sandbox):
         assert [str(table.get_row_at(i)[0]) for i in range(table.row_count)] == ["b@site", "a@site"]
         await pilot.press("c")
         await settle(app, pilot)
-        assert syncstate.disabledInstruments() == {}
+        assert "cronEnabled" not in json.loads((directory / "a@site.json").read_text())
 
     run(scenario)
 
@@ -637,12 +637,41 @@ def testPausedInstrumentCanStillBeStartedByHand(sandbox, monkeypatch):
     directory.mkdir(exist_ok=True)
     (directory / "a@site.json").write_text(json.dumps({"instrument": "a@site"}))
     syncstate.writeStatus("a@site", status())
-    syncstate.setDisabled("a@site", True)
+    syncstate.setCronEnabled("a@site", False)
     processes = startedProcesses(monkeypatch)
 
     async def scenario(app, pilot):
         await pilot.press("s")
         await pilot.pause()
         assert processes[0][-3:] == ["a@site", "--days", "3"]
+
+    run(scenario)
+
+
+def testAnEditorChangeShowsUpAndAWriteErrorIsReported(sandbox, monkeypatch):
+    import json
+
+    directory = sandbox / "instruments"
+    directory.mkdir(exist_ok=True)
+    path = directory / "a@site.json"
+    path.write_text(json.dumps({"instrument": "a@site"}))
+    syncstate.writeStatus("a@site", status())
+
+    async def scenario(app, pilot):
+        table = app.query_one("#instruments")
+        assert str(table.get_row_at(0)[1]) != "paused"
+        # edited in place (the directory itself does not change)
+        path.write_text(json.dumps({"instrument": "a@site", "cronEnabled": False}))
+        app.refreshData()
+        await settle(app, pilot)
+        assert str(table.get_row_at(0)[1]) == "paused"
+
+        def refuse(instrument, enabled):
+            raise PermissionError("read-only file system")
+
+        monkeypatch.setattr(synctui.syncstate, "setCronEnabled", refuse)
+        await pilot.press("c")  # an error notice, no crash
+        await pilot.pause()
+        assert str(table.get_row_at(0)[1]) == "paused"
 
     run(scenario)

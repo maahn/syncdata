@@ -955,9 +955,11 @@ def main():
             logfiles.append(l)
         evaluateAlerts({inst: instrumentDict[inst]})
 
-    # temporarily deactivated instruments (GUI [c]) skip every automatic run
+    # instruments with "cronEnabled": false (GUI [c]) skip every automatic run
     # (cron, and daily/hourly for all); naming one still syncs it by hand
-    disabled = syncstate.disabledInstruments()
+    disabled = {
+        name for name, config in instrumentDict.items() if syncstate.cronDisabled(config)
+    }
 
     if mode == "cron":
         for inst, kwargs in list(instrumentDict.items()):

@@ -601,19 +601,23 @@ def realtimeOutcomes(configs, realtimeStatuses, now):
 def evaluate(configs=None, now=None):
     """Evaluate everything once. Called after sync runs or by its own cron.
 
-    Instruments that are deactivated in the GUI (state/disabled.json) are
+    Instruments with "cronEnabled": false in their JSON (GUI [c]) are
     left out: no outcomes, no alarms. An open disturbance whose endpoint is
     used by no active instrument any more is closed silently.
     """
     now = now or syncstate.utcNow()
     state = loadState()
     state["dryRun"] = not syncdata.alertsArmed()
-    disabled = syncstate.disabledInstruments()
     if configs is None:
         configs = syncdata.loadInstruments("%s/instruments" % syncdata.ROOT)
     # a sync run evaluates with just its own instrument; the messages that
     # belong to no instrument need the channels of all of them
     loaded = syncdata.loadInstruments("%s/instruments" % syncdata.ROOT)
+    disabled = {
+        name
+        for name, config in {**configs, **(loaded or {})}.items()  # the files are fresher
+        if syncstate.cronDisabled(config)
+    }
     allConfigs = {name: cfg for name, cfg in (loaded or configs).items() if name not in disabled}
     configs = {name: cfg for name, cfg in configs.items() if name not in disabled}
     statuses = {

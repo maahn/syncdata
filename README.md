@@ -141,6 +141,7 @@ Files not ending in `.json` (such as the template) are ignored by the scripts. `
 | `dayString` | strftime format for daily subdirectories (e.g., `%d`) |
 | `hoursForDaySync` | List of hours (0-23) when daily sync should run in cron mode |
 | `hoursForMonthSync` | List of hours (0-23) when monthly sync should run in cron mode |
+| `cronEnabled` | Optional. `false` takes the instrument out of all automatic syncs (`syncdata cron`, `daily`, `hourly` for all, `syncdata-realtime` for all) and out of the alerts; manual syncs (`syncdata <instrument>`, GUI) still work. Set it with an editor or with `[c]` in the GUI; removing the key (or `true`) puts it back |
 | `CallOnComplete` | Script to execute after successful sync |
 | `CallOnCompleteSSH` | SSH command prefix for remote script execution |
 | `CallOnCompleteTimeout` | Timeout in seconds for post-sync script |
@@ -253,7 +254,7 @@ Problems come first and are coloured (red error, yellow warning, green running);
 |-----|--------|
 | `s` / `S` | Sync the selected instrument: last 3 days / last 2 months |
 | `F` | Sync ALL data of the selected instrument (complete remote tree, can take hours); starts at once |
-| `c` | Take the selected instrument out of the cron syncs, or put it back (stored in `state/disabled.json`). A deactivated instrument is shown magenta at the end of the list as "paused", is skipped by `syncdata cron`, `daily`, `hourly` (for all) and `syncdata-realtime` (for all), raises no alerts, and can still be synced by hand (`s`, `S`, `F`, or `syncdata <instrument>`) |
+| `c` | Take the selected instrument out of the cron syncs, or put it back (it sets or removes `"cronEnabled": false` in the instrument JSON, so an editor works too). A deactivated instrument is shown magenta at the end of the list as "paused", is skipped by `syncdata cron`, `daily`, `hourly` (for all) and `syncdata-realtime` (for all), raises no alerts, and can still be synced by hand (`s`, `S`, `F`, or `syncdata <instrument>`) |
 | `x` | Stop its running sync (result `cancelled`, only on the host the sync runs on) |
 | `l` / `e` | Full history log / events (Back button or Esc closes) |
 | `q` | Quit |

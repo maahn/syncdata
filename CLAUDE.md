@@ -42,7 +42,7 @@ This is an automated rsync-based synchronization tool for scientific instrument 
 5. **synctui.py** - Terminal GUI (textual)
    - Reads only `state/` every 1.5 s, never syncs and never locks
    - List on top, detail pane below that follows the cursor and refreshes every 1.5 s (status, current file, whole error, the instrument's recent events, log of GUI-started syncs); the log and events viewers are modal with a Back button
-   - Key bindings: s sync 3 days, S sync 2 months, F sync all data (starts at once, can take hours), x stop (SIGTERM to the run, which kills rsync and writes the result `cancelled`; only on the host that runs it), c cron on/off (state/disabled.json: skipped by cron/daily/hourly for all and by realtime for all, no alerts, shown magenta "paused" at the end of the list; manual syncs still work), l log, e events, q quit; started syncs run detached (`start_new_session=True`)
+   - Key bindings: s sync 3 days, S sync 2 months, F sync all data (starts at once, can take hours), x stop (SIGTERM to the run, which kills rsync and writes the result `cancelled`; only on the host that runs it), c cron on/off (`"cronEnabled": false` in the instrument JSON, set by `syncstate.setCronEnabled`, which rewrites the file atomically and keeps key order and indentation, or by hand: skipped by cron/daily/hourly for all and by realtime for all, no alerts, shown magenta "paused" at the end of the list; manual syncs still work), l log, e events, q quit; started syncs run detached (`start_new_session=True`)
    - state/ is read in worker threads (NFS) and not while a viewer is open; the cursor stays on the same instrument when rows are re-sorted
    - An instrument is its JSON: statuses without a file in `instruments/` are hidden (all are shown when no JSON is readable at all)
    - Disturbances sit above the table
@@ -63,6 +63,7 @@ Instrument configurations live in `instruments/*.json`. Each file defines:
 - Sync scheduling (hoursForDaySync, hoursForMonthSync arrays)
 - Post-processing hooks (CallOnComplete, CallOnCompleteSSH, etc.)
 - Mattermost channel for error notifications
+- Optional `"cronEnabled": false`: out of every automatic run and of the alerts, manual syncs still work (`syncstate.cronDisabled`)
 
 File naming convention: `<instrument_name>@<site_code>.json` (e.g., `visss1_leader_data@icn.json`)
 
