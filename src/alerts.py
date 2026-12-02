@@ -657,8 +657,19 @@ def acknowledgeAll(now=None):
     return count
 
 
+def unmute():
+    """[u] in the GUI: messages are sent again. True when it was muted."""
+    state = loadState()
+    wasMuted = muted(state, syncstate.utcNow())
+    state["mutedUntil"] = None
+    saveState(state)
+    return wasMuted
+
+
 def mute(now=None, hours=MUTE):
-    """[m] in the GUI: no messages for the next hours."""
+    """[m] in the GUI: no Mattermost messages from the alerts for the next hours.
+
+    What would have been sent meanwhile is only logged, not sent later."""
     now = now or syncstate.utcNow()
     state = loadState()
     state["mutedUntil"] = (now + datetime.timedelta(seconds=hours)).isoformat()

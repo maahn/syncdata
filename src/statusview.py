@@ -240,11 +240,19 @@ def build(configs=None, now=None):
         " (SILENT!)" if cronSilent else "",
     )
     mutedUntil = alertState.get("mutedUntil")
+    mutedText = None
     if mutedUntil and syncstate.parseIso(mutedUntil) > now:
-        summary += "   muted until %s" % syncstate.localTime(mutedUntil, "%d.%m. %H:%M")
+        mutedText = "ALERTS MUTED until %s" % syncstate.localTime(
+            mutedUntil, "%d.%m. %H:%M"
+        )
+    baseSummary = summary
+    if mutedText:
+        summary += "   " + mutedText
 
     return {
         "summary": summary,
+        "summaryBase": baseSummary,  # without the mute notice, the GUI styles it
+        "mutedText": mutedText,
         "rows": sorted(
             rows, key=lambda row: (SEVERITY_ORDER[row["severity"]], row["instrument"])
         ),

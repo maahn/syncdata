@@ -276,7 +276,8 @@ class SyncTui(App):
         ("l", "log", "Log"),
         ("e", "events", "Events"),
         ("a", "ack", "Silence reminders"),
-        ("m", "mute", "Mute"),
+        ("m", "mute", "Mute alerts"),
+        ("u", "unmute", "Unmute alerts"),
         ("q", "quit", "Quit"),
     ]
 
@@ -324,9 +325,14 @@ class SyncTui(App):
                 "syncdata   cannot read state/: %s" % error
             )
             return
-        self.query_one("#summary", Static).update(
-            Text(view["summary"], style="bold red" if view["disturbances"] else "")
+        summary = Text(
+            view["summaryBase"], style="bold red" if view["disturbances"] else ""
         )
+        if view["mutedText"]:
+            # impossible to overlook: the Mattermost messages are off
+            summary.append("   ")
+            summary.append(" %s " % view["mutedText"], style="bold black on yellow")
+        self.query_one("#summary", Static).update(summary)
         self.query_one("#disturbances", Static).update(
             Text("\n".join(view["disturbances"]), style="bold red")
             if view["disturbances"]
@@ -473,7 +479,19 @@ class SyncTui(App):
 
     def action_mute(self) -> None:
         until = alerts.mute()
-        self.notify("muted until %s" % syncstate.localTime(until, "%d.%m. %H:%M"))
+        self.notify(
+            "Alerts muted until %s: no Mattermost messages are sent until then, "
+            "and they are not sent later. [u] unmutes."
+            % syncstate.localTime(until, "%d.%m. %H:%M"),
+            timeout=10,
+        )
+        self.refreshData()
+
+    def action_unmute(self) -> None:
+        if alerts.unmute():
+            self.notify("Alerts unmuted: Mattermost messages are sent again.")
+        else:
+            self.notify("Alerts were not muted.")
         self.refreshData()
 
 

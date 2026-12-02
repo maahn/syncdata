@@ -164,6 +164,34 @@ def testMuteKeyWritesMutedUntil(sandbox):
     run(scenario)
 
 
+def testMuteIsShownAndUnmuteRemovesIt(sandbox):
+    syncstate.writeStatus("inst@site", status())
+
+    async def scenario(app, pilot):
+        summary = lambda: str(app.query_one("#summary").content)
+        assert "MUTED" not in summary()
+        await pilot.press("m")
+        await settle(app, pilot)
+        assert "ALERTS MUTED until" in summary()
+        await pilot.press("u")
+        await settle(app, pilot)
+        assert "MUTED" not in summary()
+        assert alerts.loadState()["mutedUntil"] is None
+        await pilot.press("u")  # nothing to unmute: only a notice
+        await pilot.pause()
+
+    run(scenario)
+
+
+def testExpiredMuteIsNotShown(sandbox):
+    state = alerts.loadState()
+    state["mutedUntil"] = (syncstate.utcNow() - __import__("datetime").timedelta(hours=1)).isoformat()
+    alerts.saveState(state)
+    import statusview
+
+    assert statusview.build(configs={})["mutedText"] is None
+
+
 def testLogAndEventViewersOpen(sandbox):
     syncstate.writeStatus("inst@site", status())
     syncstate.appendEvent("sync_done", "inst@site", "ok, 1234 bytes")

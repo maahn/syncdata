@@ -802,3 +802,11 @@ def testAcknowledgeAllCoversCronAndPileUp(sandbox):
     alerts.saveState(state)
     assert alerts.acknowledgeAll() == 2
     assert alerts.loadState()["cron"]["acknowledged"] is True
+
+
+def testUnmuteSendsMessagesAgain(sandbox, posts):
+    alerts.mute(syncstate.utcNow())
+    assert alerts.muted(alerts.loadState(), syncstate.utcNow())
+    assert alerts.unmute() is True
+    assert not alerts.muted(alerts.loadState(), syncstate.utcNow())
+    assert alerts.unmute() is False  # was not muted

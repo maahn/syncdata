@@ -221,7 +221,7 @@ One disturbance per endpoint (host and port) instead of one message per instrume
 - realtime quicklooks that stopped updating are an alarm of their own: newest fetched file older than 2 h (per-instrument override `realtimeMaxAge`, s). Catches frozen sensors that still accept scp connections without producing new files. Resolves on its own when new quicklooks arrive
 - the realtime fetches (realtimedata.py) feed the same endpoints
 
-Until `"alertsDryRun": false` is set in `config.json`, messages that would be sent are only printed into the history log. `alerts.py --replay logs/` simulates the new logic on recorded history logs, so the message count can be compared before arming. The GUI keys `[a]` (acknowledge) and `[m]` (mute for 12 h) control the reminders.
+Until `"alertsDryRun": false` is set in `config.json`, messages that would be sent are only printed into the history log. `alerts.py --replay logs/` simulates the new logic on recorded history logs, so the message count can be compared before arming. The GUI keys `[a]` (silence the reminders of the open disturbances), `[m]` (mute alerts for 12 h) and `[u]` (unmute) control the messages. Mute switches off all Mattermost messages from the alerts for 12 h; what would have been sent meanwhile is only logged, not sent later. While muted the summary line shows a yellow "ALERTS MUTED until ..." notice.
 
 `alerts.py --overview` reports problems to Mattermost - only when something is wrong (an open disturbance or no new data for a day); everything fine means no message.
 
@@ -244,7 +244,7 @@ visss2_leader_data    running      cron    2026/11/05  142 MB  f_0042.jpg    f_0
 Status:   conn. error    Result: connection
 Last error: Connection refused
 Recent events: ...
-[s] Sync 3 days [S] 2 months [x] Stop [l] Log [e] Events [a] Silence [m] Mute [q] Quit
+[s] Sync 3 days [S] 2 months [x] Stop [l] Log [e] Events [a] Silence [m] Mute alerts [u] Unmute [q] Quit
 ```
 
 Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. The detail pane below the list follows the cursor and updates every 1.5 s: status, current file, the whole last error, the instrument's recent events and the log of syncs started from the GUI. The LAST FILE column shows the newest transferred file without its folder; "(last sync)" / "(this sync)" means it came from the latest run, "(earlier)" (dimmed) from a previous one. All times are shown in the local time zone of the machine.
@@ -256,7 +256,7 @@ Problems come first and are coloured (red error, yellow warning, green running);
 | `x` | Stop its running sync (result `cancelled`, only on the host the sync runs on) |
 | `l` / `e` | Full history log / events (Back button or Esc closes) |
 | `a` | Silence the reminders of all open disturbances |
-| `m` | Mute messages for 12 h |
+| `m` / `u` | Mute alerts for 12 h (no Mattermost messages from the alerts, none sent later; a yellow notice shows in the summary) / unmute |
 | `q` | Quit |
 
 Syncs started from the GUI run detached and survive closing the GUI; the output goes to `logs/hand_<instrument>.log`.
