@@ -517,12 +517,23 @@ def sync(LocalPath, RemotePath, sshOptions, user, host, rsyncOptions, chmod="F64
     # most one update every 5 s, carrying the latest file name
     live = {"last": 0.0, "file": None}
 
+    def lastFileFields():
+        """The newest file of this run, remembered across runs: lastFileRun
+        says which run it came from (the GUI tells last sync from earlier)."""
+        if live["file"] is None:
+            return {}
+        return {
+            "lastFile": live["file"],
+            "lastFileAt": syncstate.utcNow().isoformat(),
+            "lastFileRun": tracker.fields.get("start"),
+        }
+
     def writeLive(**fields):
         now = time.monotonic()
         if now - live["last"] < 5:
             return
         live["last"] = now
-        tracker.update(currentFile=live["file"], **fields)
+        tracker.update(currentFile=live["file"], **lastFileFields(), **fields)
 
     def onProgress(percent):
         if tracker is not None:
@@ -553,7 +564,8 @@ def sync(LocalPath, RemotePath, sshOptions, user, host, rsyncOptions, chmod="F64
         transferredBytes = parseRsyncOutput(syncResult)
 
     if tracker is not None:
-        tracker.update(progress=None, currentFile=None)  # this folder is done
+        # this folder is done
+        tracker.update(progress=None, currentFile=None, **lastFileFields())
 
     try:
         os.rmdir(LocalPath)
@@ -778,7 +790,7 @@ def statusMode():
                 row["status"],
                 row["source"],
                 row["current"],
-                row["dataAge"],
+                row["lastFile"],
             )
         )
     print("")

@@ -77,7 +77,7 @@ File naming convention: `<instrument_name>@<site_code>.json` (e.g., `visss1_lead
 **Rsync command structure** (in `sync()`):
 - Uses `/usr/bin/rsync -rlt --modify-window=2 --chmod=... --chown=:... --stats --timeout=45`
 - `--info=progress2` is added when the local rsync supports it (>= 3.1.0, version-checked once); the percent is throttled into the run status (at most one write every 5 s)
-- No `-v`: the file lists made up about half of the history logs (4.76 M lines in 59 days). Instead `--info=name1 --out-format='FILE %n'` marks the file names; `execute_stdout` keeps those lines out of the log and the status gets `currentFile` (throttled with the percent, reset when the folder is done), shown in the GUI table and detail pane
+- No `-v`: the file lists made up about half of the history logs (4.76 M lines in 59 days). Instead `--info=name1 --out-format='FILE %n'` marks the file names; `execute_stdout` keeps those lines out of the log and the status gets `currentFile` (throttled with the percent, reset when the folder is done), shown in the GUI table and detail pane; `lastFile`/`lastFileAt`/`lastFileRun` keep the newest transferred file across runs (`lastFileRun` = the `start` of the run, so the GUI can tell "last sync" from "earlier")
 - SSH connection test performed before sync to validate multiplexing
 - Empty directories are removed after sync
 

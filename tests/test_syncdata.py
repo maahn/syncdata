@@ -190,6 +190,7 @@ def testSyncPassesTheCurrentFileToTheStatus(tmp_path, monkeypatch):
     class Tracker:
         def __init__(self):
             self.updates = []
+            self.fields = {"start": "run-1"}
 
         def update(self, **fields):
             self.updates.append(fields)
@@ -204,8 +205,12 @@ def testSyncPassesTheCurrentFileToTheStatus(tmp_path, monkeypatch):
     assert "FILE" not in output
     # the directory is skipped; the first file shows at once (the next ones
     # fall into the 5 s throttle), and the folder end resets it
-    assert tracker.updates[0] == {"currentFile": "a/first.jpg"}
-    assert tracker.updates[-1] == {"progress": None, "currentFile": None}
+    first = tracker.updates[0]
+    assert first["currentFile"] == first["lastFile"] == "a/first.jpg"
+    assert first["lastFileRun"] == "run-1"
+    last = tracker.updates[-1]
+    assert (last["progress"], last["currentFile"]) == (None, None)
+    assert last["lastFile"] == "b.jpg"  # the newest file stays as the last one
 
 
 def testSigtermCancelsTheRunAndRecordsIt(
@@ -758,3 +763,37 @@ def testStatusviewCachesTheConfigsUntilTheDirectoryChanges(sandbox, monkeypatch)
     (directory / "b@site.json").write_text(jsonlib.dumps({"instrument": "b@site"}))
     assert set(statusview._loadConfigs()) == {"a@site", "b@site"}
     assert len(loads) == 2
+
+
+def testLastFileIsKeptAndTellsLastSyncFromEarlier(anySync, instrument, monkeypatch):
+    import statusview
+    import syncstate
+
+    monkeypatch.setenv("FAKE_RSYNC_FILES", "sub/ 2026/11/a.jpg 2026/11/b.jpg")
+    anySync(**instrument)
+    status = syncstate.readStatus("testinst@site")
+    # the newest file of the run; the GUI shows it without its folder
+    assert status["lastFile"].endswith("b.jpg")  # the newest, not the one shown first
+    assert status["lastFileRun"] == status["start"]
+    label, kind = statusview.lastFileLabel(status)
+    assert "/" not in label.split("  ")[0]
+    assert label.endswith("(last sync)") and kind == "run"
+
+    # the next run transfers nothing: the file stays, but it is from an earlier sync
+    monkeypatch.setenv("FAKE_RSYNC_FILES", "")
+    anySync(**instrument)
+    later = syncstate.readStatus("testinst@site")
+    assert later["lastFile"] == status["lastFile"]
+    assert later["lastFileRun"] == status["start"] != later["start"]
+    label, kind = statusview.lastFileLabel(later)
+    assert label.endswith("(earlier)") and kind == "earlier"
+
+
+def testLastFileLabelWithoutAFile():
+    import statusview
+
+    assert statusview.lastFileLabel(None) == ("-", "none")
+    assert statusview.lastFileLabel({"start": "x"}) == ("-", "none")
+    running = {"start": "x", "lastFile": "d/f.jpg", "lastFileRun": "x", "running": True,
+               "heartbeat": syncstate.utcNow().isoformat()}
+    assert statusview.lastFileLabel(running)[0] == "f.jpg  (this sync)"

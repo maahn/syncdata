@@ -225,10 +225,13 @@ def detailText(instrument):
             ("Path", raw.get("currentPath") or "-", ""),
             ("File", raw.get("currentFile") or "-", ""),
             ("Bytes", statusview.humanBytes(raw.get("bytes") or 0), ""),
+            ("Last file", statusview.lastFileLabel(raw)[0], ""),
+            ("File at", syncstate.localTime(raw.get("lastFileAt")), ""),
+            ("Last data", syncstate.localTime(raw.get("lastDataAt")), ""),
             ("Result", raw.get("result") or "-", ""),
         ]
         for name, value, valueStyle in fields:
-            text.append("%-9s " % (name + ":"))
+            text.append("%-10s " % (name + ":"))
             text.append("%s\n" % value, style=valueStyle)
         if raw.get("error"):
             text.append("\nLast error:\n", style="bold red")
@@ -286,7 +289,7 @@ class SyncTui(App):
     def on_mount(self) -> None:
         table = self.query_one("#instruments", DataTable)
         table.cursor_type = "row"
-        for column in ("INSTRUMENT", "STATUS", "SOURCE", "CURRENT / LAST", "DATA AGE"):
+        for column in ("INSTRUMENT", "STATUS", "SOURCE", "CURRENT / LAST", "LAST FILE"):
             table.add_column(column, key=column)
         self.refreshData()
         self.set_interval(1.5, self.refreshData)
@@ -342,7 +345,8 @@ class SyncTui(App):
                 Text(row["status"], style=style),
                 row["source"],
                 Text(row["current"], style=style),
-                row["dataAge"],
+                # dim when it came from an earlier sync, not the last one
+                Text(row["lastFile"], style="dim" if row["lastFileKind"] != "run" else ""),
                 key=row["instrument"],
             )
         if selected is not None:

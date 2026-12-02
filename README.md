@@ -234,9 +234,9 @@ Run it on the server via ssh (`pip install -e .` first, then `syncdata-tui` — 
 syncdata   running: 2   disturbances: 2   last cron: 13:04 (11 min)
 hyy :2204/:2205  Connection refused  for 23 h  5 instr. (visss1.., visss2..)  reported
 pile-up: 6 instruments failing at once: visss1_.., visss2_.., ...
-INSTRUMENT            STATUS       SOURCE  CURRENT / LAST                    DATA AGE
-visss3_leader_data    conn. error  cron    for 14 h  Connection refused      14 h
-visss2_leader_data    running      cron    2026/11/05  142 MB  f_0042.jpg    3 min
+INSTRUMENT            STATUS       SOURCE  CURRENT / LAST                    LAST FILE
+visss3_leader_data    conn. error  cron    for 14 h  Connection refused      f_0031.jpg  (earlier)
+visss2_leader_data    running      cron    2026/11/05  142 MB  f_0042.jpg    f_0042.jpg  (this sync)
 ─ visss3_leader_data ───────────────────────────────────────
 Status:   conn. error    Result: connection
 Last error: Connection refused
@@ -244,7 +244,7 @@ Recent events: ...
 [s] Sync 3 days [S] 2 months [x] Stop [l] Log [e] Events [a] Silence [m] Mute [q] Quit
 ```
 
-Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. The detail pane below the list follows the cursor and updates every 1.5 s: status, current file, the whole last error, the instrument's recent events and the log of syncs started from the GUI. All times are shown in the local time zone of the machine.
+Problems come first and are coloured (red error, yellow warning, green running); the disturbances (one line per endpoint with the affected instruments, a silent cron, a pile-up of failures) stand above the table. The detail pane below the list follows the cursor and updates every 1.5 s: status, current file, the whole last error, the instrument's recent events and the log of syncs started from the GUI. The LAST FILE column shows the newest transferred file without its folder; "(last sync)" / "(this sync)" means it came from the latest run, "(earlier)" (dimmed) from a previous one. All times are shown in the local time zone of the machine.
 
 | Key | Action |
 |-----|--------|

@@ -280,6 +280,10 @@ class StatusTracker:
                 "currentPath": None,
                 "currentFile": None,
                 "lastDataAt": carried.get("lastDataAt"),
+                # the last transferred file and the run that transferred it
+                "lastFile": carried.get("lastFile"),
+                "lastFileAt": carried.get("lastFileAt"),
+                "lastFileRun": carried.get("lastFileRun"),
             }
         )
         appendEvent(
@@ -369,6 +373,9 @@ class StatusTracker:
                 "error": None,
                 "bytes": 0,
                 "lastDataAt": carried.get("lastDataAt"),
+                "lastFile": carried.get("lastFile"),
+                "lastFileAt": carried.get("lastFileAt"),
+                "lastFileRun": carried.get("lastFileRun"),
             },
         )
         appendEvent("locked", self.instrument, "lock busy")

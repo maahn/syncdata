@@ -90,6 +90,22 @@ def severity(status, now=None):
     return "ok"
 
 
+def lastFileLabel(status, now=None):
+    """(text, kind) for the LAST FILE column: the newest transferred file
+    without its folder, and whether it came from the last sync or earlier.
+
+    kind: "run" (this or the last sync), "earlier" or "none".
+    """
+    name = os.path.basename((status or {}).get("lastFile") or "")
+    if not name:
+        return "-", "none"
+    runStart = status.get("start")
+    if status.get("lastFileRun") and status.get("lastFileRun") == runStart:
+        label = "this sync" if isRunning(status, now) else "last sync"
+        return "%s  (%s)" % (name, label), "run"
+    return "%s  (earlier)" % name, "earlier"
+
+
 def currentLabel(status, now=None):
     """The CURRENT / LAST column: what runs, or what happened last."""
     if not status:
@@ -190,6 +206,8 @@ def build(configs=None, now=None):
                 "source": (status or {}).get("source", "-"),
                 "current": currentLabel(status, now),
                 "severity": severity(status, now),
+                "lastFile": lastFileLabel(status, now)[0],
+                "lastFileKind": lastFileLabel(status, now)[1],
                 "dataAge": (
                     humanDuration((now - lastDataAt).total_seconds())
                     if lastDataAt

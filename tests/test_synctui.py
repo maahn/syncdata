@@ -219,6 +219,27 @@ def testProblemsComeFirstAndAreColoured(sandbox):
     run(scenario)
 
 
+def testLastFileColumnReplacesTheDataAge(sandbox):
+    run_ = status(start="2026-11-27T10:00:00+00:00")
+    syncstate.writeStatus(
+        "a@site", dict(run_, lastFile="2026/11/f_0042.jpg", lastFileRun=run_["start"])
+    )
+    syncstate.writeStatus(
+        "b@site", dict(run_, lastFile="2026/11/old.jpg", lastFileRun="2026-11-26T10:00:00+00:00")
+    )
+
+    async def scenario(app, pilot):
+        table = app.query_one("#instruments")
+        assert [str(c.label) for c in table.columns.values()][-1] == "LAST FILE"
+        cells = {table.get_row_at(i)[0]: table.get_row_at(i)[4] for i in range(table.row_count)}
+        assert str(cells["a@site"]) == "f_0042.jpg  (last sync)"  # no folder
+        assert str(cells["b@site"]) == "old.jpg  (earlier)"
+        assert cells["a@site"].style == "" and cells["b@site"].style == "dim"
+        assert "Last file: f_0042.jpg  (last sync)" in detail(app)
+
+    run(scenario)
+
+
 def testDisturbancesSitAboveTheTable(sandbox):
     async def scenario(app, pilot):
         disturbances = app.query_one("#disturbances").region
@@ -437,8 +458,8 @@ def testTimesAreLocalAndWithoutFractions(sandbox, monkeypatch):
 
         async def scenario(app, pilot):
             text = detail(app)
-            assert "Start:    2026-11-27 11:00:00" in text  # CET, not UTC
-            assert "Finished: 2026-11-27 11:05:09" in text
+            assert "Start:     2026-11-27 11:00:00" in text  # CET, not UTC
+            assert "Finished:  2026-11-27 11:05:09" in text
             assert ".123" not in text and "+00:00" not in text
 
         run(scenario)
