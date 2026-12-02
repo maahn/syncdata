@@ -304,9 +304,9 @@ All keys are optional; the file itself is optional.
 
 After `pip install -e .` the console scripts replace the old `python3 <module>.py` calls. Use the full path to the script if it is not on cron's PATH (e.g. `~/.local/bin/syncdata` for a user install):
 
-Example crontab entry to run the data sync every hour:
+Example crontab entry to run the data sync every hour (at minute 2):
 ```cron
-0 * * * * /path/to/syncdata cron >> /path/to/syncdata/logs/syncdata.log 2>&1
+2 * * * * /path/to/syncdata cron >> /path/to/syncdata/logs/syncdata.log 2>&1
 ```
 
 Example crontab entry to fetch real-time data every 10 minutes (at minutes 1, 11, 21, ...):
@@ -314,10 +314,10 @@ Example crontab entry to fetch real-time data every 10 minutes (at minutes 1, 11
 1-59/10 * * * * /path/to/syncdata-realtime > /path/to/syncdata/logs/realtimedata.log 2>&1
 ```
 
-Recommended extra entries for the alerts (the time-based alarms also run when nothing syncs) and the daily problem check:
+Recommended extra entries for the alerts (the time-based alarms also run when nothing syncs) and the daily problem check. They run at :10 and :40, away from the sync start at :02: the sync evaluates the alerts itself at its end, and both write `state/alerts.json` (without a lock), so they should not overlap:
 ```cron
-0,30 * * * * /path/to/syncdata-alerts >> /path/to/syncdata/logs/alerts.log 2>&1
-0 7 * * * /path/to/syncdata-alerts --overview >> /path/to/syncdata/logs/alerts.log 2>&1
+10,40 * * * * /path/to/syncdata-alerts >> /path/to/syncdata/logs/alerts.log 2>&1
+10 7 * * * /path/to/syncdata-alerts --overview >> /path/to/syncdata/logs/alerts.log 2>&1
 ```
 
 ## Directory Structure
