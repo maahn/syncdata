@@ -30,9 +30,10 @@ This is an automated rsync-based synchronization tool for scientific instrument 
    - One disturbance per endpoint (host:port) instead of one message per instrument and run
    - Opens after 2 failed runs in a row, closes after 2 successes, reminds every `alertsReminderHours` (default 24, `0` = never) with the duration; there is no acknowledge or mute (move the instrument JSON away to stop its alerts)
    - A dead cron (no run for `cronMaxAge`, default 2 h) and a pile-up (`alertsBulkThreshold`, default 5, instruments failing at once) are single alarms to the overview channel; they remind every 24 h, resolve with a message
-   - 48 h without new data, runs hanging longer than 2 h and realtime files older than 2 h (`realtimeMaxAge` override) are alarms of their own
+   - 48 h without new data, runs hanging longer than 2 h (`hangMaxHours`, in config.json or per instrument) and realtime files older than 2 h (`realtimeMaxAge` override) are alarms of their own
    - State in `state/alerts.json` so cron runs survive; `evaluate` holds `syncdata.alerts.lock` (a long sync overlaps the alerts cron), an evaluation that cannot get it within 60 s is skipped
    - `--replay logs/` simulates the logic on recorded history logs; `--overview` reports problems to Mattermost (only when something is wrong, not daily)
+   - Mattermost messages start with `ERROR: ` (problems) or `RESOLVED: ` (the end of a problem), see `deliver`; a busy lock (a long sync still running) sends no message
    - Until `"alertsDryRun": false` is set in config.json, alerts.py only logs what it would send
 
 4. **statusview.py** - Shared view data (plain strings, no textual)

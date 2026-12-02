@@ -174,6 +174,7 @@ Add these options to instrument JSON files to enable real-time data fetching:
 |--------|-------------|
 | `realtimePath` | Local directory to store fetched files |
 | `realtimeFiles` | List of remote file paths to fetch |
+| `hangMaxHours` | Hours a sync may run before the "possibly hanging" alarm opens (default `2`). In `config.json` for all instruments, or in an instrument JSON for that one |
 | `realtimeMaxAge` | Alarm threshold in s: newest fetched realtime file older than this (default 7200 = 2 h) raises a freshness alarm for the realtime files |
 | `realtimeReport` | Remote command to generate a status report (output saved as HTML) |
 
@@ -216,6 +217,7 @@ Failed syncs or zero-byte transfers can be reported to a Mattermost channel. Con
 One disturbance per endpoint (host and port) instead of one message per instrument and run:
 
 - opens after 2 failed runs in a row, closes after 2 successful ones
+- messages start with `ERROR:` (a problem, also the reminders) or `RESOLVED:` (the end of a problem), so they can be told apart in the channel
 - reminds every 24 h while open (`alertsReminderHours` in `config.json`, `0` = no reminders, only the open and resolve messages), with the duration in the message
 - a busy lock means "already running" and is never a disturbance
 - 48 h without new data is an alarm of its own (all instruments)

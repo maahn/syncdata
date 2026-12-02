@@ -351,10 +351,17 @@ def testConnectionFailureIsReportedWithReason(anySync, instrument, posts, monkey
     assert posts[0]["channel"] == "testchannel"
 
 
-def testBusyLockIsReported(anySync, instrument, posts, tmp_path):
+def testBusyLockIsNoProblemAndSendsNoMessage(anySync, instrument, posts, tmp_path):
     with FileLock(str(tmp_path / "syncdata.testinst@site.lock")):
         assert anySync(**instrument) == 0
-    assert "Lock file in place" in posts[0]["text"]
+    assert posts == []  # a long sync still running is not an error
+    assert runStatus()["result"] == "locked"
+
+
+def testPerRunMessagesStartWithError(anySync, instrument, posts, monkeypatch):
+    monkeypatch.setenv("FAKE_SSH_EXIT", "255")
+    anySync(**instrument)
+    assert posts[0]["text"].startswith("ERROR: ")
 
 
 def testZeroBytesAreReportedWithRsyncError(anySync, instrument, posts, monkeypatch):

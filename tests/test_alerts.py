@@ -875,3 +875,55 @@ def testSecondEvaluationWaitsForTheFirst(sandbox, monkeypatch):
     for thread in threads:
         thread.join()
     assert order == ["start", "end", "start", "end"]  # never interleaved
+
+
+# ------------------------------------------------- ERROR / RESOLVED, hang limit
+
+
+def testMessagesStartWithErrorOrResolved(sandbox, posts):
+    state = armedState()
+    configs = {"a@site": config()}
+    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", False, "1")], NOW)
+    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", False, "2")], later(minutes=5))
+    alerts.sendDueMessages(state, configs, later(minutes=5))
+    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", True, "3")], later(hours=1), configs)
+    alerts.applyOutcomes(state, [outcome("hyy.invalid:2204", True, "4")], later(hours=2), configs)
+    texts = [post["text"] for post in posts]
+    assert texts[0].startswith("ERROR: ") and "unreachable" in texts[0]
+    assert texts[-1].startswith("RESOLVED: ") and "reachable again" in texts[-1]
+
+
+def testEveryAlarmKindGetsItsPrefix(sandbox, posts):
+    state = armedState()
+    configs = {"a@site": config()}
+    alerts.checkCron(state, configs, {"a@site": cronStatus(NOW)}, later(hours=3))
+    alerts.checkCron(state, configs, {"a@site": cronStatus(later(hours=4))}, later(hours=4, minutes=1))
+    alerts.checkPost(state, configs, {"a@site": postStatus("failed")}, later(hours=5))
+    alerts.checkPost(state, configs, {"a@site": postStatus("ok")}, later(hours=6))
+    assert [post["text"].split(":")[0] for post in posts] == ["ERROR", "RESOLVED", "ERROR", "RESOLVED"]
+
+
+def testHangLimitIsConfigurable(sandbox, capsys, monkeypatch):
+    def hanging(hours):
+        state = alerts.loadState()
+        state["dryRun"] = True
+        statuses = {
+            "a@site": status(
+                "running",
+                running=True,
+                heartbeat=later(hours=hours).isoformat(),
+                start=NOW.isoformat(),
+            )
+        }
+        alerts.checkHanging(state, {"a@site": config()}, statuses, later(hours=hours))
+        return "possibly hanging" in capsys.readouterr().out
+
+    assert hanging(3) and not hanging(1)  # the default is 2 h
+    monkeypatch.setitem(syncdata.CONFIG, "hangMaxHours", 6)
+    assert not hanging(3) and hanging(7)
+    # an instrument can override it again
+    state = alerts.loadState()
+    state["dryRun"] = True
+    statuses = {"a@site": status("running", running=True, heartbeat=later(hours=3).isoformat(), start=NOW.isoformat())}
+    alerts.checkHanging(state, {"a@site": config(hangMaxHours=1)}, statuses, later(hours=3))
+    assert "possibly hanging" in capsys.readouterr().out

@@ -405,8 +405,9 @@ def _runSync(hostPaths, **kwargs):
         print("sync cancelled.")
     except Timeout:
         print("lock file error.")
+        # another run of this instrument is still going (a long sync): no
+        # problem, so no message either
         tracker.locked()
-        _notify(kwargs, "Lock file in place for %s \n" % instrument)
     else:
         if transferredBytes == 0:
             print("No data transferred for %s" % instrument)
@@ -639,7 +640,7 @@ def postToMattermost(channel, instrument, text):
         return
 
     header = (
-        "Automatic data transfer with `syncdata.py %s` failed!\n\n"
+        "ERROR: Automatic data transfer with `syncdata.py %s` failed!\n\n"
         % instrument
     )
     sendToMattermost(instrument, channel, header + text)

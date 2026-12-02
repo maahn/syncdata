@@ -44,7 +44,7 @@ FAILURES_TO_OPEN = 2  # failed runs in a row before a disturbance opens
 SUCCESSES_TO_CLOSE = 2  # successful runs in a row before it closes
 REMINDER_HOURS = 24  # remind every 24 h while a disturbance is open
 NO_DATA = 48 * 3600  # s; alarm after 48 h without new data
-HANG = 2 * 3600  # s; a run hanging this long is unusual
+HANG_HOURS = 2  # a run hanging this long is unusual (hangMaxHours overrides)
 REALTIME_AGE = 2 * 3600  # s; realtime files older than this are unusual
 CRON_SILENT = 2 * 3600  # s; no cron run for this long means cron is dead
 BULK_FAILING = 5  # instruments failing at once that count as a pile-up
@@ -154,8 +154,11 @@ def reminderDue(lastMessageAt, now):
 def deliver(state, kind, text, channels, now, dryRun):
     """Log a message, and post it to Mattermost once alerts are armed.
 
-    A missing channel means the message is only logged.
+    A missing channel means the message is only logged. Errors start with
+    "ERROR:", the end of a problem with "RESOLVED:".
     """
+    prefix = "RESOLVED: " if kind == "resolve" or kind.endswith("_resolve") else "ERROR: "
+    text = prefix + text
     if type(channels) is str:
         channels = [channels]
     channels = [channel for channel in channels if channel]
@@ -339,6 +342,15 @@ def checkNoData(state, configs, statuses, now):
             entry["lastMessageAt"] = now.isoformat()
 
 
+def hangSeconds(config):
+    """How long a run may last before it counts as hanging: hangMaxHours,
+    in the instrument JSON or in config.json (default 2 h)."""
+    hours = (config or {}).get(
+        "hangMaxHours", syncdata.CONFIG.get("hangMaxHours", HANG_HOURS)
+    )
+    return hours * 3600
+
+
 def checkHanging(state, configs, statuses, now):
     """Alarm for runs that hang unusually long."""
     for instrument, status in sorted(statuses.items()):
@@ -352,7 +364,7 @@ def checkHanging(state, configs, statuses, now):
         if startedAt is None:
             continue
         age = (now - startedAt).total_seconds()
-        if age < HANG:
+        if age < hangSeconds(configs.get(instrument)):
             continue
         remindDue = reminderDue(entry["lastMessageAt"], now)
         if remindDue:
