@@ -473,7 +473,11 @@ class SyncTui(App):
     def action_ack(self) -> None:
         count = alerts.acknowledgeAll()
         self.notify(
-            "%i reminder(s) silenced" % count if count else "nothing open"
+            "Silenced the daily reminders of %i open disturbance(s), for ALL "
+            "instruments. They stay listed above, and the message that "
+            "they are resolved is still sent." % count
+            if count
+            else "No open disturbance to silence (or all are silenced already)."
         )
         self.refreshData()
 

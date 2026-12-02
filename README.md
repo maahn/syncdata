@@ -221,7 +221,7 @@ One disturbance per endpoint (host and port) instead of one message per instrume
 - realtime quicklooks that stopped updating are an alarm of their own: newest fetched file older than 2 h (per-instrument override `realtimeMaxAge`, s). Catches frozen sensors that still accept scp connections without producing new files. Resolves on its own when new quicklooks arrive
 - the realtime fetches (realtimedata.py) feed the same endpoints
 
-Until `"alertsDryRun": false` is set in `config.json`, messages that would be sent are only printed into the history log. `alerts.py --replay logs/` simulates the new logic on recorded history logs, so the message count can be compared before arming. The GUI keys `[a]` (silence the reminders of the open disturbances), `[m]` (mute alerts for 12 h) and `[u]` (unmute) control the messages. Mute switches off all Mattermost messages from the alerts for 12 h; what would have been sent meanwhile is only logged, not sent later. While muted the summary line shows a yellow "ALERTS MUTED until ..." notice.
+Until `"alertsDryRun": false` is set in `config.json`, messages that would be sent are only printed into the history log. `alerts.py --replay logs/` simulates the new logic on recorded history logs, so the message count can be compared before arming. The GUI keys `[a]` (silence the daily reminders of all open disturbances), `[m]` (mute alerts for 12 h) and `[u]` (unmute) control the messages. Mute switches off all Mattermost messages from the alerts for 12 h; what would have been sent meanwhile is only logged, not sent later. While muted the summary line shows a yellow "ALERTS MUTED until ..." notice.
 
 `alerts.py --overview` reports problems to Mattermost - only when something is wrong (an open disturbance or no new data for a day); everything fine means no message.
 
@@ -255,7 +255,7 @@ Problems come first and are coloured (red error, yellow warning, green running);
 | `F` | Sync ALL data of the selected instrument (complete remote tree, can take hours); press twice within 8 s to confirm |
 | `x` | Stop its running sync (result `cancelled`, only on the host the sync runs on) |
 | `l` / `e` | Full history log / events (Back button or Esc closes) |
-| `a` | Silence the reminders of all open disturbances |
+| `a` | Silence the daily reminders of all open disturbances, for all instruments at once (they stay listed as "silenced", the "resolved" message is still sent, a new disturbance is announced as usual) |
 | `m` / `u` | Mute alerts for 12 h (no Mattermost messages from the alerts, none sent later; a yellow notice shows in the summary) / unmute |
 | `q` | Quit |
 
