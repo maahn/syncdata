@@ -451,6 +451,28 @@ def monthSync(monthsAgo, **kwargs):
     return _runSync(hostPaths, mode="month", **kwargs)
 
 
+def allSync(_span=0, **kwargs):
+    """The complete remote tree of one instrument, without a date range.
+
+    For a first sync or to fetch everything again (manual: --all, [F] in the
+    GUI); can take hours. The status mode is "all".
+    """
+    print("full sync start")
+
+    _assertSyncArgs(kwargs)
+    hostPaths = [
+        (
+            host,
+            [
+                ("%s/" % remotePath, "%s/" % localPath)
+                for remotePath, localPath in paths
+            ],
+        )
+        for host, paths in _hostPaths(**kwargs)
+    ]
+    return _runSync(hostPaths, mode="all", **kwargs)
+
+
 def daySync(daysAgo, **kwargs):
     print("day sync start")
 
@@ -895,7 +917,7 @@ def main():
                 % (instruments, list(instrumentDict.keys()))
             )
 
-    # a single instrument can choose its range: --days N or --months N
+    # a single instrument can choose its range: --days N, --months N or --all
     runner, span = monthSync, monthsAgo
     if mode == "daily" and instruments != "all":
         options = sys.argv[2:]
@@ -907,9 +929,12 @@ def main():
             elif options[i] == "--months" and i + 1 < len(options):
                 runner, span = monthSync, int(options[i + 1])
                 i += 2
+            elif options[i] == "--all":
+                runner, span = allSync, 0
+                i += 1
             else:
                 raise KeyError(
-                    "did not understand option %s, use --days N or --months N"
+                    "did not understand option %s, use --days N, --months N or --all"
                     % options[i]
                 )
 

@@ -12,7 +12,7 @@ This is an automated rsync-based synchronization tool for scientific instrument 
 
 1. **syncdata.py** - Main synchronization engine
    - Uses rsync over SSH to pull data from remote servers
-   - Supports monthly sync (last 2 months) and daily sync (last 3 days); a single instrument can choose its range with `--days N` / `--months N`
+   - Supports monthly sync (last 2 months) and daily sync (last 3 days); a single instrument can choose its range with `--days N` / `--months N`, or `--all` for the complete remote tree (`allSync`, status mode `all`; no hanging alarm)
    - Bare `syncdata` in an interactive terminal (stdin and stdout) opens the terminal GUI; with piped output it prints help and the instrument list
    - `syncdata realtime [instrument]` delegates to `realtimedata.main(instrument)` before the history log and the instrument load (no sync run); the console script `syncdata-realtime` uses `realtimedata.cli()`, which reads the command line
    - Implements file locking to prevent concurrent syncs of same instrument
@@ -41,7 +41,7 @@ This is an automated rsync-based synchronization tool for scientific instrument 
 5. **synctui.py** - Terminal GUI (textual)
    - Reads only `state/` every 1.5 s, never syncs and never locks
    - List on top, detail pane below that follows the cursor and refreshes every 1.5 s (status, current file, whole error, the instrument's recent events, log of GUI-started syncs); the log and events viewers are modal with a Back button
-   - Key bindings: s sync 3 days, S sync 2 months, x stop (SIGTERM to the run, which kills rsync and writes the result `cancelled`; only on the host that runs it), l log, e events, a silence reminders (acknowledge), m mute, q quit; started syncs run detached (`start_new_session=True`)
+   - Key bindings: s sync 3 days, S sync 2 months, F sync all data (press twice), x stop (SIGTERM to the run, which kills rsync and writes the result `cancelled`; only on the host that runs it), l log, e events, a silence reminders (acknowledge), m mute, q quit; started syncs run detached (`start_new_session=True`)
    - state/ is read in worker threads (NFS) and not while a viewer is open; the cursor stays on the same instrument when rows are re-sorted
    - Disturbances sit above the table
 
@@ -108,6 +108,9 @@ syncdata visss1_follower_data@icn
 # Sync specific instrument - last 3 days or last 2 months
 syncdata visss1_follower_data@icn --days 3
 syncdata visss1_follower_data@icn --months 2
+
+# Sync ALL data of one instrument (complete remote tree, no date range)
+syncdata visss1_follower_data@icn --all
 
 # Sync all instruments - last 2 months
 syncdata daily

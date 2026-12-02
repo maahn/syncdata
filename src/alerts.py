@@ -352,6 +352,8 @@ def checkHanging(state, configs, statuses, now):
         if not (status.get("running") and syncstate.heartbeatFresh(status, now)):
             entry["lastMessageAt"] = None  # not running (any more)
             continue
+        if status.get("mode") == "all":
+            continue  # a manual full sync takes hours by design
         startedAt = syncstate.parseIso(status.get("start"))
         if startedAt is None:
             continue

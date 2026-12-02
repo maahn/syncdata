@@ -46,6 +46,9 @@ syncdata <instrument_name>
 syncdata <instrument_name> --days 3
 syncdata <instrument_name> --months 2
 
+# Sync ALL data of one instrument: the complete remote tree, no date range (can take hours)
+syncdata <instrument_name> --all
+
 # Sync all instruments - last 2 months (daily mode)
 syncdata daily
 
@@ -249,6 +252,7 @@ Problems come first and are coloured (red error, yellow warning, green running);
 | Key | Action |
 |-----|--------|
 | `s` / `S` | Sync the selected instrument: last 3 days / last 2 months |
+| `F` | Sync ALL data of the selected instrument (complete remote tree, can take hours); press twice within 8 s to confirm |
 | `x` | Stop its running sync (result `cancelled`, only on the host the sync runs on) |
 | `l` / `e` | Full history log / events (Back button or Esc closes) |
 | `a` | Silence the reminders of all open disturbances |

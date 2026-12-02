@@ -19,6 +19,7 @@ import signal
 import socket
 import subprocess
 import sys
+import time
 
 try:
     from rich.text import Text
@@ -209,7 +210,7 @@ def detailText(instrument):
         text.append(
             "Status:   never ran\n\n"
             "No sync has run for this instrument on this host yet.\n"
-            "Start one with [s] (last 3 days, quick) or [S] (last 2 months);\n"
+            "Start one with [s] (last 3 days, quick), [S] (last 2 months) or [F] (all data);\n"
             "the run continues even if this GUI is closed.\n"
             "It is only synced regularly once the cron entry exists.\n"
         )
@@ -270,6 +271,7 @@ class SyncTui(App):
     BINDINGS = [
         ("s", "start", "Sync 3 days"),
         ("S", "start_months", "Sync 2 months"),
+        ("F", "start_all", "Sync ALL data"),
         ("x", "stop", "Stop sync"),
         ("l", "log", "Log"),
         ("e", "events", "Events"),
@@ -422,6 +424,26 @@ class SyncTui(App):
 
     def action_start_months(self) -> None:
         self.startSelected(["--months", "2"])
+
+    _confirmAll = (None, 0.0)
+
+    def action_start_all(self) -> None:
+        """The complete remote tree of the selected instrument: pressed twice."""
+        try:
+            instrument = self.selectedInstrument()
+        except Exception:
+            self.notify("no instrument selected", severity="warning")
+            return
+        asked, at = self._confirmAll
+        if asked == instrument and time.monotonic() - at < 8:
+            self._confirmAll = (None, 0.0)
+            self.startSelected(["--all"])
+            return
+        self._confirmAll = (instrument, time.monotonic())
+        self.notify(
+            "%s: press F again within 8 s to sync ALL data (can take hours)" % instrument,
+            severity="warning",
+        )
 
     def action_stop(self) -> None:
         try:

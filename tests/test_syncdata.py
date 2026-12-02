@@ -609,6 +609,36 @@ def testMonthsOptionSyncsLastMonths(instrument, writeInstruments, runMain, tmp_p
     assert runStatus()["mode"] == "month"
 
 
+def testAllOptionSyncsTheCompleteRemoteTree(instrument, writeInstruments, runMain, tmp_path):
+    writeInstruments(instrument)
+    runMain("testinst@site", "--all")
+    calls = (tmp_path / "rsync_calls.txt").read_text().splitlines()
+    assert len(calls) == 1  # one rsync, no month or day folders
+    assert "user@host.invalid:/remote/ " in calls[0]
+    assert calls[0].endswith("/data/")
+    assert runStatus()["mode"] == "all"
+    assert runStatus()["result"] == "ok"
+
+
+def testAFullSyncIsNoHangingAlarm(sandbox, capsys):
+    import alerts
+
+    state = alerts.loadState()
+    state["dryRun"] = True
+    start = syncstate.utcNow() - datetime.timedelta(hours=5)
+    status = {
+        "running": True,
+        "mode": "all",
+        "start": start.isoformat(),
+        "heartbeat": syncstate.utcNow().isoformat(),
+    }
+    alerts.checkHanging(state, {"a@site": {}}, {"a@site": status}, syncstate.utcNow())
+    assert "possibly hanging" not in capsys.readouterr().out
+    status["mode"] = "day"
+    alerts.checkHanging(state, {"a@site": {}}, {"a@site": status}, syncstate.utcNow())
+    assert "possibly hanging" in capsys.readouterr().out
+
+
 def testUnknownOptionIsRejected(instrument, writeInstruments, runMain, tmp_path):
     # @logger.catch on main() logs the KeyError without re-raising; the run
     # must abort before anything is synced
