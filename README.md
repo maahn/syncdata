@@ -252,7 +252,7 @@ Problems come first and are coloured (red error, yellow warning, green running);
 | Key | Action |
 |-----|--------|
 | `s` / `S` | Sync the selected instrument: last 3 days / last 2 months |
-| `F` | Sync ALL data of the selected instrument (complete remote tree, can take hours); press twice within 8 s to confirm |
+| `F` | Sync ALL data of the selected instrument (complete remote tree, can take hours); starts at once |
 | `x` | Stop its running sync (result `cancelled`, only on the host the sync runs on) |
 | `l` / `e` | Full history log / events (Back button or Esc closes) |
 | `a` | Silence the daily reminders of all open disturbances, for all instruments at once (they stay listed as "silenced", the "resolved" message is still sent, a new disturbance is announced as usual) |

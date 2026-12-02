@@ -529,36 +529,24 @@ def testStartIsRefusedWhileRunning(sandbox, monkeypatch):
     run(scenario)
 
 
-def testSyncAllNeedsASecondPress(sandbox, monkeypatch):
+def testSyncAllStartsAtOnce(sandbox, monkeypatch):
     syncstate.writeStatus("inst@site", status())
     processes = startedProcesses(monkeypatch)
 
     async def scenario(app, pilot):
         await pilot.press("F")
         await pilot.pause()
-        assert processes == []  # only asked for a confirmation
-        await pilot.press("F")
-        await pilot.pause()
-        assert processes[0][-2:] == ["inst@site", "--all"]
-        await pilot.press("F")  # a third press asks again
-        await pilot.pause()
         assert len(processes) == 1
+        assert processes[0][-2:] == ["inst@site", "--all"]
 
     run(scenario)
 
 
-def testSyncAllConfirmationExpiresAndIsPerInstrument(sandbox, monkeypatch):
-    syncstate.writeStatus("a@site", status())
-    syncstate.writeStatus("b@site", status())
+def testSyncAllIsRefusedWhileRunning(sandbox, monkeypatch):
+    syncstate.writeStatus("inst@site", status(running=True, result="running"))
     processes = startedProcesses(monkeypatch)
 
     async def scenario(app, pilot):
-        await pilot.press("F")
-        await pilot.press("down")
-        await pilot.press("F")  # another instrument: asks again
-        await pilot.pause()
-        assert processes == []
-        app._confirmAll = (app.selectedInstrument(), 0.0)  # long ago
         await pilot.press("F")
         await pilot.pause()
         assert processes == []

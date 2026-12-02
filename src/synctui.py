@@ -19,7 +19,6 @@ import signal
 import socket
 import subprocess
 import sys
-import time
 
 try:
     from rich.text import Text
@@ -431,25 +430,9 @@ class SyncTui(App):
     def action_start_months(self) -> None:
         self.startSelected(["--months", "2"])
 
-    _confirmAll = (None, 0.0)
-
     def action_start_all(self) -> None:
-        """The complete remote tree of the selected instrument: pressed twice."""
-        try:
-            instrument = self.selectedInstrument()
-        except Exception:
-            self.notify("no instrument selected", severity="warning")
-            return
-        asked, at = self._confirmAll
-        if asked == instrument and time.monotonic() - at < 8:
-            self._confirmAll = (None, 0.0)
-            self.startSelected(["--all"])
-            return
-        self._confirmAll = (instrument, time.monotonic())
-        self.notify(
-            "%s: press F again within 8 s to sync ALL data (can take hours)" % instrument,
-            severity="warning",
-        )
+        """The complete remote tree of the selected instrument (can take hours)."""
+        self.startSelected(["--all"])
 
     def action_stop(self) -> None:
         try:

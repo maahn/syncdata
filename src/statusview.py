@@ -63,7 +63,7 @@ def statusLabel(status, now=None):
         "connection": "conn. error",
         "rsync_failed": "error",
         "partial": "partial",
-        "no_new_data": "no data",
+        "no_new_data": "no new data",
         "locked": "locked",
         "cancelled": "cancelled",
         "remote_dir_missing": "no folder",
