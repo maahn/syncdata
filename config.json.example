@@ -4,5 +4,6 @@
   "smtpPort": 25,
   "senderEmail": "noreply@example.com",
   "smtpPassword": null,
+  "statusHtml": "/path/to/www/syncdata.html",
   "root": "/path/to/syncdata"
 }

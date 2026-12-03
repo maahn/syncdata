@@ -296,6 +296,7 @@ cp config.json.example config.json
 | `senderEmail`, `smtpPassword` | Sender address and optional SMTP password |
 | `root` | Base directory containing `instruments/` and `logs/` (default: found by searching upwards from the modules for `config.json`) |
 | `alertsReminderHours` | Hours between reminders for a disturbance that stays open (default `24`; `0` = no reminders, only the open and resolve messages) |
+| `statusHtml` | Path of an HTML page with the status table (same summary, disturbances, rows and colours as the GUI; plain, no scripts, reloads itself every minute). Written after every `syncdata` run and every `syncdata-alerts` run, atomically; nothing is written when the key is missing. `syncdata status --html FILE` writes it once |
 | `alertsDryRun` | `true` (default): alerts.py only logs what it would send and the per-run messages stay active. `false`: arm the endpoint alerts |
 | `cronMaxAge` | Seconds without any cron run before the cron alarm opens (default `7200`; only when cron statuses exist) |
 | `alertsBulkThreshold` | Number of instruments failing at once that count as a pile-up and send one summary message (default `5`, `0` switches it off) |

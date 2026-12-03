@@ -1084,8 +1084,12 @@ def main():
     if args.resend:
         count = resendAll()
         print("[alerts] open problems announced again: %s" % count)
-        return
-    evaluate()
+    else:
+        evaluate()
+    # keep the status page fresh while a long sync is running
+    import statusview
+
+    statusview.writeStatusHtml()
 
 
 if __name__ == "__main__":

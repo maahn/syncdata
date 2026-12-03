@@ -40,6 +40,7 @@ This is an automated rsync-based synchronization tool for scientific instrument 
 4. **statusview.py** - Shared view data (plain strings, no textual)
    - The POST column (`postLabel`): result of the instrument's `postProcess` script (state/post/<instrument>.json, written by `runPostProcess`); a failure lifts the row, shows in the disturbances and is alerted (`checkPost`, kind `post`, to the instrument channel)
    - The REALTIME column (`realtimeLabel`): last fetch result plus the age of the newest realtime file against `realtimeMaxAge` (ok / STALE / fetch failed / fetching / never fetched / -); a stale or failing fetch lifts a healthy row to a warning
+   - `renderHtml`/`writeStatusHtml`: the same view as one static HTML page (`statusHtml` in config.json), written atomically after every `syncdata` run and every `syncdata-alerts` run, never raising; `syncdata status --html FILE` writes it once
    - Builds the summary, per-instrument rows (alphabetical, with a `severity` that the GUI colours) and disturbance lines (endpoints with their instruments, silent cron, pile-up) used by the GUI and `syncdata.py status`
 
 5. **synctui.py** - Terminal GUI (textual)

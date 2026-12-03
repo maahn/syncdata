@@ -1126,3 +1126,11 @@ def testOverviewWithoutAChannelIsOnlyLogged(sandbox, posts, capsys, monkeypatch)
     alerts.overview()
     assert posts == []  # not guessed from the instrument channels
     assert "no channel configured" in capsys.readouterr().out
+
+
+def testAlertsRunKeepsTheStatusPageFresh(sandbox, monkeypatch):
+    target = sandbox / "status.html"
+    monkeypatch.setitem(syncdata.CONFIG, "statusHtml", str(target))
+    monkeypatch.setattr("sys.argv", ["syncdata-alerts"])
+    alerts.main()
+    assert target.exists() and "syncdata" in target.read_text(encoding="utf-8")

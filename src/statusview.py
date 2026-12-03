@@ -7,7 +7,10 @@ Plain strings only — no textual here, so the cron paths never import the
 GUI and vice versa. Reads only state/, it never syncs and never locks.
 """
 
+import html
 import os
+import socket
+import string
 import time
 
 import alerts
@@ -386,3 +389,153 @@ def syncdata_loadInstruments():
     import syncdata
 
     return syncdata.loadInstruments("%s/instruments" % syncdata.ROOT)
+
+
+# ------------------------------------------------------------------ the HTML page
+
+HTML_COLUMNS = (
+    ("INSTRUMENT", None),
+    ("STATUS", "severity"),
+    ("POST", "postKind"),
+    ("SOURCE", None),
+    ("CURRENT / LAST", "severity"),
+    ("LAST FILE", "lastFileKind"),
+    ("REALTIME", "realtimeKind"),
+)
+
+HTML_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="60">
+<title>syncdata status</title>
+<style>
+  :root { --fg:#1c1e21; --bg:#fff; --dim:#8a8f98; --line:#dde0e4; --error:#c62828;
+          --warn:#a66f00; --running:#2e7d32; --paused:#8e24aa; --head:#f3f4f6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg:#e6e8eb; --bg:#16181c; --dim:#8b919a; --line:#2c3037; --error:#ff6b6b;
+            --warn:#f0b429; --running:#5fd068; --paused:#d28bff; --head:#20242a; }
+  }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg);
+         font:14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  h1 { font-size:16px; margin:0 0 4px; }
+  .summary { margin:0 0 12px; }
+  .summary.bad { color:var(--error); font-weight:bold; }
+  .disturbances { margin:0 0 12px; padding:0; list-style:none; color:var(--error); font-weight:bold; }
+  .ok-line { color:var(--running); margin:0 0 12px; }
+  .wrap { overflow-x:auto; }
+  table { border-collapse:collapse; min-width:100%; }
+  th, td { text-align:left; padding:4px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { background:var(--head); position:sticky; top:0; }
+  .error { color:var(--error); font-weight:bold; }
+  .warn, .stale { color:var(--warn); font-weight:bold; }
+  .running { color:var(--running); }
+  .paused { color:var(--paused); }
+  .never, .none, .earlier { color:var(--dim); }
+  .foot { margin-top:12px; color:var(--dim); }
+</style>
+</head>
+<body>
+<h1>syncdata</h1>
+<p class="summary${bad}">${summary}</p>
+${disturbances}
+<div class="wrap">
+<table>
+<thead><tr>${head}</tr></thead>
+<tbody>
+${rows}
+</tbody>
+</table>
+</div>
+<p class="foot">Updated ${updated} on ${host}. The page reloads every minute.</p>
+</body>
+</html>
+"""
+
+
+def renderHtml(view, now=None):
+    """The status as one self-contained HTML page: the summary, the
+    disturbances and the table, coloured like the terminal GUI. Plain,
+    no scripts; every text from the state files is escaped."""
+    now = now or syncstate.utcNow()
+    esc = html.escape
+
+    rows = []
+    for row in view["rows"]:
+        severityKind = "paused" if row["disabled"] else row["severity"]
+        kinds = {
+            "severity": severityKind,
+            "postKind": row["postKind"],
+            "lastFileKind": row["lastFileKind"],
+            "realtimeKind": row["realtimeKind"],
+        }
+        values = [
+            row["instrument"],
+            row["status"],
+            row["post"],
+            row["source"],
+            row["current"],
+            row["lastFile"],
+            row["realtime"],
+        ]
+        cells = []
+        for (name, kindKey), value in zip(HTML_COLUMNS, values):
+            if kindKey:
+                kind = kinds[kindKey]
+            else:  # instrument and source: only a paused instrument is coloured
+                kind = "paused" if row["disabled"] and name == "INSTRUMENT" else ""
+            cells.append(
+                '<td%s>%s</td>' % (' class="%s"' % esc(kind) if kind else "", esc(str(value)))
+            )
+        rows.append("<tr>%s</tr>" % "".join(cells))
+
+    if view["disturbances"]:
+        disturbances = '<ul class="disturbances">%s</ul>' % "".join(
+            "<li>%s</li>" % esc(line) for line in view["disturbances"]
+        )
+    else:
+        disturbances = '<p class="ok-line">no disturbances</p>'
+    return string.Template(HTML_PAGE).substitute(
+        bad=" bad" if view["disturbances"] else "",
+        summary=esc(view["summary"]),
+        disturbances=disturbances,
+        head="".join("<th>%s</th>" % esc(name) for name, _ in HTML_COLUMNS),
+        rows="\n".join(rows),
+        updated=esc(syncstate.localTime(now, "%Y-%m-%d %H:%M:%S %Z")),
+        host=esc(socket.gethostname()),
+    )
+
+
+def writeStatusHtml(path=None, view=None, now=None):
+    """Write the HTML page; atomically, so a web server never serves half a
+    page. path defaults to "statusHtml" in config.json (none: nothing is
+    written). Never raises: the page must not stop a sync. Returns the path
+    that was written, or None."""
+    try:
+        import syncdata
+
+        path = path or syncdata.CONFIG.get("statusHtml", "")
+        if not path:
+            return None
+        page = renderHtml(view or build(now=now), now)
+        directory = os.path.dirname(os.path.abspath(path))
+        os.makedirs(directory, exist_ok=True)
+        tmp = os.path.join(
+            directory,
+            ".%s.%s.%i.tmp" % (os.path.basename(path), socket.gethostname(), os.getpid()),
+        )
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(page)
+                f.flush()
+                os.fsync(f.fileno())
+            os.chmod(tmp, 0o644)  # a web server of another user reads it
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        return path
+    except Exception as err:
+        print("could not write the status page: %s" % err)
+        return None

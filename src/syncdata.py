@@ -866,6 +866,17 @@ def evaluateAlerts(instrumentDict):
         print("alerts evaluation failed: %s" % err)
 
 
+def writeStatusPage(path=None):
+    """Write the status page (config.json "statusHtml") after a run. Never
+    raises; nothing happens without the setting."""
+    try:
+        import statusview
+
+        statusview.writeStatusHtml(path)
+    except Exception as err:
+        print("status page failed: %s" % err)
+
+
 def statusMode():
     """Print the current state without the GUI.
 
@@ -874,6 +885,14 @@ def statusMode():
     import statusview
 
     view = statusview.build()
+    # `syncdata status --html FILE`: also write the page, once
+    if "--html" in sys.argv[2:]:
+        i = sys.argv.index("--html")
+        if i + 1 >= len(sys.argv):
+            print("use: syncdata status --html FILE")
+            sys.exit(2)
+        written = statusview.writeStatusHtml(sys.argv[i + 1], view=view)
+        print("status page written to %s" % written if written else "status page failed")
     print(view["summary"])
     for row in view["rows"]:
         print(
@@ -1092,6 +1111,7 @@ def main():
             l.close()
 
     evaluateAlerts(instrumentDict)
+    writeStatusPage()
 
     print(syncstate.utcNow().strftime("%y%m%d %H:%M"), "done")
 

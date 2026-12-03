@@ -1110,3 +1110,67 @@ def testStatusviewPostLabels(sandbox):
     assert statusview.postLabel(cfg, {"result": "timeout"}, now) == ("TIMEOUT", "error")
     running = {"running": True, "heartbeat": now.isoformat()}
     assert statusview.postLabel(cfg, running, now) == ("running", "running")
+
+
+# ------------------------------------------------------------------ the HTML page
+
+
+def htmlView(rows=None, disturbances=()):
+    row = {
+        "instrument": "a@site", "disabled": False, "status": "ok", "post": "-", "source": "cron",
+        "current": "ago", "lastFile": "f.jpg  (last sync)", "realtime": "-", "severity": "ok",
+        "postKind": "none", "lastFileKind": "run", "realtimeKind": "none",
+    }
+    return {"summary": "syncdata   running: 0", "disturbances": list(disturbances), "rows": rows or [row]}
+
+
+def testHtmlPageHasTheTableTheColoursAndEscapesEverything(sandbox):
+    import statusview
+
+    bad = dict(htmlView()["rows"][0], instrument="<script>x</script>", status="error",
+               severity="error", current="for 3 h  a & b")
+    paused = dict(htmlView()["rows"][0], instrument="p@site", disabled=True, status="paused", severity="paused")
+    page = statusview.renderHtml(htmlView([bad, paused], ["pile-up (visss1): 3 <failing>"]))
+    assert '<meta http-equiv="refresh" content="60">' in page
+    assert "<th>REALTIME</th>" in page and page.index("<th>INSTRUMENT</th>") < page.index("<th>STATUS</th>")
+    assert "<script>x</script>" not in page and "&lt;script&gt;x&lt;/script&gt;" in page
+    assert "a &amp; b" in page and "3 &lt;failing&gt;" in page
+    assert '<td class="error">error</td>' in page
+    assert '<td class="paused">p@site</td>' in page and '<td class="paused">paused</td>' in page
+    assert 'class="summary bad"' in page and "no disturbances" not in page
+    assert "no disturbances" in statusview.renderHtml(htmlView())
+    assert "<script" not in statusview.renderHtml(htmlView())  # no JavaScript at all
+
+
+def testStatusHtmlIsWrittenAtomicallyAndOnlyWhenConfigured(sandbox, monkeypatch):
+    import statusview
+
+    assert statusview.writeStatusHtml(view=htmlView()) is None  # no setting: nothing
+    target = sandbox / "web" / "status.html"
+    monkeypatch.setitem(syncdata.CONFIG, "statusHtml", str(target))
+    assert statusview.writeStatusHtml(view=htmlView()) == str(target)
+    assert "a@site" in target.read_text(encoding="utf-8")
+    assert oct(target.stat().st_mode & 0o777) == "0o644"
+    assert [p.name for p in target.parent.iterdir()] == ["status.html"]  # no temp file
+    # a path that cannot be written never raises
+    monkeypatch.setitem(syncdata.CONFIG, "statusHtml", "/proc/nope/status.html")
+    assert statusview.writeStatusHtml(view=htmlView()) is None
+
+
+def testEverySyncRunWritesTheStatusPage(instrument, writeInstruments, runMain, tmp_path, monkeypatch):
+    target = tmp_path / "status.html"
+    monkeypatch.setitem(syncdata.CONFIG, "statusHtml", str(target))
+    writeInstruments(instrument)
+    runMain("testinst@site", "--days", "1")
+    page = target.read_text(encoding="utf-8")
+    assert "testinst@site" in page and '<td class="ok">ok</td>' in page
+
+
+def testStatusCommandCanWriteThePageOnce(instrument, writeInstruments, runMain, tmp_path, capsys):
+    writeInstruments(instrument)
+    runMain("testinst@site", "--days", "1")
+    target = tmp_path / "once.html"
+    with pytest.raises(SystemExit):
+        runMain("status", "--html", str(target))
+    assert "testinst@site" in target.read_text(encoding="utf-8")
+    assert "status page written to" in capsys.readouterr().out
