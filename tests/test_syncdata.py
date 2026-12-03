@@ -1139,6 +1139,12 @@ def testHtmlPageHasTheTableTheColoursAndEscapesEverything(sandbox):
     assert '<td class="paused">p@site</td>' in page and '<td class="paused">paused</td>' in page
     assert 'class="summary bad"' in page and "no disturbances" not in page
     assert "no disturbances" in statusview.renderHtml(htmlView())
+    # "ok" is green in the status columns; the CURRENT / LAST text stays plain
+    ok = statusview.renderHtml(htmlView([dict(htmlView()["rows"][0], post="ok 3 min ago", postKind="ok", realtime="ok 4 min", realtimeKind="ok")]))
+    assert ".ok { color:var(--ok); }" in ok
+    assert '<td class="ok">ok</td>' in ok  # STATUS
+    assert '<td class="ok">ok 3 min ago</td>' in ok and '<td class="ok">ok 4 min</td>' in ok
+    assert "<td>ago</td>" in ok  # CURRENT / LAST of a healthy row: no class
     assert "<script" not in statusview.renderHtml(htmlView())  # no JavaScript at all
 
 
