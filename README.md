@@ -233,6 +233,10 @@ One disturbance per endpoint (host and port) instead of one message per instrume
 
 Every sync writes its status to `state/<instrument>.json`, every realtime fetch to `state/realtime/<instrument>.json` (a status of its own, so a fetch does not overwrite the status of the data sync), and one line per event goes to `state/events.jsonl`. The status files are written atomically (temporary file, fsync, rename), and a status problem never stops a sync. A PID is only meaningful together with its hostname, and readers have to tolerate delays because `state/` lives on NFS. The terminal GUI and `syncdata.py status` read only this directory.
 
+## Overview page with tabs
+
+`web/overview.html` is one static page with tabs: the syncdata status page first, then the pages of the instruments (Eriswil, Ny-Ålesund, Hyytiälä). Copy it into the folder of the status pages; all pages are loaded relative to it, so the folder needs `syncdata.html` (set `"statusHtml"` in `config.json` to `<that folder>/syncdata.html`), `eriswil.html`, `nyaalesund.html` and `hyytiala.html`. Change the tabs in the `TABS` list at the top of the script. `overview.html#hyytiala` opens a tab directly, the last tab is remembered, the arrow keys switch tabs, and "open" shows the current page on its own. Only the selected page is loaded, and it reloads when you switch back to it. The page uses a little JavaScript for the tabs and works with the light and dark theme.
+
 ## Post-processing and workers
 
 Two ways to process new data (quicklooks and the like). Both only react to **new data**.
