@@ -412,10 +412,10 @@ HTML_PAGE = """<!doctype html>
 <title>syncdata status</title>
 <style>
   :root { --fg:#1c1e21; --bg:#fff; --dim:#8a8f98; --line:#dde0e4; --error:#c62828;
-          --warn:#a66f00; --running:#2e7d32; --paused:#8e24aa; --head:#f3f4f6; }
+          --warn:#a66f00; --ok:#2e7d32; --running:#1565c0; --paused:#8e24aa; --head:#f3f4f6; }
   @media (prefers-color-scheme: dark) {
     :root { --fg:#e6e8eb; --bg:#16181c; --dim:#8b919a; --line:#2c3037; --error:#ff6b6b;
-            --warn:#f0b429; --running:#5fd068; --paused:#d28bff; --head:#20242a; }
+            --warn:#f0b429; --ok:#5fd068; --running:#6cb2ff; --paused:#d28bff; --head:#20242a; }
   }
   body { margin:0; padding:16px; background:var(--bg); color:var(--fg);
          font:14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -423,13 +423,14 @@ HTML_PAGE = """<!doctype html>
   .summary { margin:0 0 12px; }
   .summary.bad { color:var(--error); font-weight:bold; }
   .disturbances { margin:0 0 12px; padding:0; list-style:none; color:var(--error); font-weight:bold; }
-  .ok-line { color:var(--running); margin:0 0 12px; }
+  .ok-line { color:var(--ok); margin:0 0 12px; }
   .wrap { overflow-x:auto; }
   table { border-collapse:collapse; min-width:100%; }
   th, td { text-align:left; padding:4px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
   th { background:var(--head); position:sticky; top:0; }
   .error { color:var(--error); font-weight:bold; }
   .warn, .stale { color:var(--warn); font-weight:bold; }
+  .ok { color:var(--ok); }
   .running { color:var(--running); }
   .paused { color:var(--paused); }
   .never, .none, .earlier { color:var(--dim); }
@@ -483,6 +484,10 @@ def renderHtml(view, now=None):
         for (name, kindKey), value in zip(HTML_COLUMNS, values):
             if kindKey:
                 kind = kinds[kindKey]
+                # the CURRENT / LAST text of a healthy row stays plain; the
+                # status columns (STATUS, POST, REALTIME) show "ok" in green
+                if name == "CURRENT / LAST" and kind == "ok":
+                    kind = ""
             else:  # instrument and source: only a paused instrument is coloured
                 kind = "paused" if row["disabled"] and name == "INSTRUMENT" else ""
             cells.append(
