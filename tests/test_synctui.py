@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import signal
 import socket
 
@@ -698,7 +699,7 @@ def testPostColumnShowsTheScriptResult(sandbox):
         table = app.query_one("#instruments")
         cells = {str(table.get_row_at(i)[0]): table.get_row_at(i)[2] for i in range(table.row_count)}
         assert str(cells["a@site"]) == "FAILED (exit 3)" and cells["a@site"].style == "bold red"
-        assert str(cells["b@site"]).startswith("ok ") and str(cells["b@site"]).endswith("ago")
+        assert re.fullmatch(r"ok \d{4}-\d\d-\d\d \d\d:\d\d", str(cells["b@site"]))
         assert str(cells["c@site"]) == "-"  # no postProcess configured
         # a failed script is listed above the table; the detail pane has the error
         assert str(table.get_row_at(0)[0]) == "a@site"

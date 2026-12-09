@@ -1105,7 +1105,8 @@ def testStatusviewPostLabels(sandbox):
     assert statusview.postLabel({}, None, now) == ("-", "none")
     assert statusview.postLabel(cfg, None, now) == ("never ran", "never")
     ok = {"result": "ok", "finished": (now - datetime.timedelta(minutes=5)).isoformat()}
-    assert statusview.postLabel(cfg, ok, now) == ("ok 5 min ago", "ok")
+    finished = syncstate.localTime(ok["finished"], statusview.CLOCK)
+    assert statusview.postLabel(cfg, ok, now) == ("ok " + finished, "ok")
     assert statusview.postLabel(cfg, {"result": "failed", "exitCode": 2}, now) == ("FAILED (exit 2)", "error")
     assert statusview.postLabel(cfg, {"result": "timeout"}, now) == ("TIMEOUT", "error")
     running = {"running": True, "heartbeat": now.isoformat()}
@@ -1118,7 +1119,7 @@ def testStatusviewPostLabels(sandbox):
 def htmlView(rows=None, disturbances=()):
     row = {
         "instrument": "a@site", "disabled": False, "status": "ok", "post": "-", "source": "cron",
-        "current": "ago", "lastFile": "f.jpg  (last sync)", "realtime": "-", "severity": "ok",
+        "current": "2026-11-05 13:04", "lastFile": "f.jpg  (last sync)", "realtime": "-", "severity": "ok",
         "postKind": "none", "lastFileKind": "run", "realtimeKind": "none",
     }
     return {"summary": "syncdata   running: 0", "disturbances": list(disturbances), "rows": rows or [row]}
@@ -1140,11 +1141,11 @@ def testHtmlPageHasTheTableTheColoursAndEscapesEverything(sandbox):
     assert 'class="summary bad"' in page and "no disturbances" not in page
     assert "no disturbances" in statusview.renderHtml(htmlView())
     # "ok" is green in the status columns; the CURRENT / LAST text stays plain
-    ok = statusview.renderHtml(htmlView([dict(htmlView()["rows"][0], post="ok 3 min ago", postKind="ok", realtime="ok 4 min", realtimeKind="ok")]))
+    ok = statusview.renderHtml(htmlView([dict(htmlView()["rows"][0], post="ok 2026-11-05 13:04", postKind="ok", realtime="ok 4 min", realtimeKind="ok")]))
     assert ".ok { color:var(--ok); }" in ok
     assert '<td class="ok">ok</td>' in ok  # STATUS
-    assert '<td class="ok">ok 3 min ago</td>' in ok and '<td class="ok">ok 4 min</td>' in ok
-    assert "<td>ago</td>" in ok  # CURRENT / LAST of a healthy row: no class
+    assert '<td class="ok">ok 2026-11-05 13:04</td>' in ok and '<td class="ok">ok 4 min</td>' in ok
+    assert "<td>2026-11-05 13:04</td>" in ok  # CURRENT / LAST of a healthy row: no class
     assert "<script" not in statusview.renderHtml(htmlView())  # no JavaScript at all
 
 

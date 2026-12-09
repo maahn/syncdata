@@ -17,6 +17,7 @@ import alerts
 import syncstate
 
 HEARTBEAT_STALE = syncstate.HEARTBEAT_STALE
+CLOCK = "%Y-%m-%d %H:%M"  # local time of finished runs (no "5 min ago")
 
 
 def humanDuration(seconds):
@@ -132,9 +133,7 @@ def postLabel(config, postStatus, now=None):
         return "never ran", "never"
     result = postStatus.get("result")
     if result == "ok":
-        finished = syncstate.parseIso(postStatus.get("finished"))
-        age = humanDuration((now - finished).total_seconds()) if finished else "?"
-        return "ok %s ago" % age, "ok"
+        return "ok %s" % syncstate.localTime(postStatus.get("finished"), CLOCK), "ok"
     if result == "timeout":
         return "TIMEOUT", "error"
     return "FAILED (exit %s)" % postStatus.get("exitCode", "?"), "error"
@@ -180,7 +179,7 @@ def currentLabel(status, now=None):
         # the reason right in the table, the detail pane shows all of it
         reason = (status.get("error") or "").strip().split("\n")[0][:70]
         return "for %s  %s" % (age, reason) if reason else "for %s" % age
-    return "%s ago" % age
+    return syncstate.localTime(finishedAt, CLOCK)
 
 
 def disturbanceLines(alertState, configs, now=None):
