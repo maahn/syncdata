@@ -5,5 +5,6 @@
   "senderEmail": "noreply@example.com",
   "smtpPassword": null,
   "statusHtml": "/path/to/www/syncdata.html",
+  "rsyncOptions": "--size-only",
   "root": "/path/to/syncdata"
 }

@@ -542,14 +542,12 @@ def sync(LocalPath, RemotePath, sshOptions, user, host, rsyncOptions, chmod="F64
     progressSupported = rsyncSupportsProgress()
     infoOpt = "--info=progress2,name1" if progressSupported else "--info=name1"
     progressOpt = "%s --out-format='FILE %%l %%n' " % infoOpt
-    # --size-only: the file server (/projekt1, NFS) sets the mtime of freshly
-    # written files to "now" some 20-40 s after rsync has set it, so the time
-    # check found the files of the last days changed at every run and wrote
-    # them again (GBs of "Matched data", the time broken anew each time). With
-    # the size alone a file with the right size only gets its time set, which
-    # the server keeps. A remote change that keeps the size is not fetched.
+    # "rsyncOptions" in config.json applies to every instrument, the ones in
+    # the instrument JSON come after it (e.g. --size-only for a file server
+    # that breaks freshly set mtimes, see README)
+    rsyncOptions = ("%s %s" % (CONFIG.get("rsyncOptions", ""), rsyncOptions)).strip()
     command = (
-        "%s -rlt --size-only %s--modify-window=2 %s %s --stats --timeout=%s %s -e 'ssh %s' %s@%s:%s %s"
+        "%s -rlt %s--modify-window=2 %s %s --stats --timeout=%s %s -e 'ssh %s' %s@%s:%s %s"
         % (RSYNC_BIN, progressOpt, chmodOpt, chownOpt, sshTimeout, rsyncOptions, sshOptions, user, host, RemotePath, LocalPath)
     )
     print(command)

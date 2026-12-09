@@ -121,6 +121,21 @@ def testNewDataIgnoreDefaultComesFromConfig(anySync, instrument, monkeypatch):
     assert syncstate.readStatus("testinst@site")["result"] == "no_new_data"
 
 
+def testGlobalRsyncOptionsComeBeforeTheInstrumentOnes(tmp_path, monkeypatch):
+    monkeypatch.setitem(syncdata.CONFIG, "rsyncOptions", "--size-only")
+    _, _, _, command = syncdata.sync(
+        str(tmp_path / "local"), "/remote/", "-p 2200", "user", "host.invalid",
+        "--exclude='*.tmp'",
+    )
+    assert "--size-only --exclude='*.tmp'" in command
+
+    monkeypatch.delitem(syncdata.CONFIG, "rsyncOptions")
+    _, _, _, command = syncdata.sync(
+        str(tmp_path / "local"), "/remote/", "-p 2200", "user", "host.invalid", ""
+    )
+    assert "--size-only" not in command
+
+
 def testParseRsyncOutputWithoutStats():
     assert syncdata.parseRsyncOutput("rsync: connection unexpectedly closed") == 0
 
@@ -268,8 +283,6 @@ def testSyncPassesTheCurrentFileToTheStatus(tmp_path, monkeypatch):
     )
     assert error is None
     assert "--out-format='FILE %l %n'" in command
-    # the file server breaks freshly set mtimes: compare by size only
-    assert " --size-only " in command
     assert "FILE" not in output
     # the directory is skipped; the first file shows at once (the next ones
     # fall into the 5 s throttle), and the folder end resets it

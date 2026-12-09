@@ -134,7 +134,7 @@ Files not ending in `.json` (such as the template) are ignored by the scripts. `
 | `user` | SSH username for remote connection |
 | `host` | Remote server hostname (can be a list for multiple hosts) |
 | `sshOptions` | Additional SSH options (e.g., `-p 2201` for custom port) |
-| `rsyncOptions` | Additional rsync options (e.g., `--exclude`, `--compress`) |
+| `rsyncOptions` | Additional rsync options (e.g., `--exclude`, `--compress`); they come after the global `rsyncOptions` of config.json |
 | `remotePath` | Path to data on remote server (can be a list) |
 | `localPath` | Local destination path (can be a list) |
 | `monthString` | strftime format for monthly subdirectories (e.g., `%Y/%m`) |
@@ -195,11 +195,12 @@ The tool uses rsync with the following default options:
 - `-r` - Recursive
 - `-l` - Copy symlinks as symlinks
 - `-t` - Preserve modification times
-- `--size-only` - Compare files by size only. The NFS file server behind /projekt1 overwrites the modification time of freshly written files 20-40 s after rsync set it, so the time check rewrote the files of the last days at every run; with the size alone a file of the right size only gets its time set, which stays. A remote change that keeps the size is not fetched
 - `--chmod=F644,D755` - Set permissions on transferred files/dirs (configurable via `chmod` key)
 - `--chown=:drops` - Set group ownership on transferred files (configurable via `group` key)
 - `--stats` - Show transfer statistics
 - `--timeout=45` - I/O timeout in seconds
+
+`rsyncOptions` in `config.json` adds options for every instrument (before the instrument's own `rsyncOptions`). Here it is `"--size-only"`: the NFS file server behind /projekt1 overwrites the modification time of freshly written files 20-40 s after rsync set it, so the time check rewrote the files of the last days at every run. With the size alone a file of the right size only gets its time set, which stays. A remote change that keeps the size is not fetched.
 - `--info=progress2` - Transfer progress in percent (only when the local rsync supports it, >= 3.1.0; the progress is written into the run status and shown in the GUI)
 
 Verbose output (`-v`) was removed on purpose: the file lists made up about half of the history logs (4.76 M lines in 59 days). The live view of a running sync comes from `state/` instead.
