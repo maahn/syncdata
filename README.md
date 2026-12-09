@@ -253,6 +253,10 @@ Poll the file every few seconds and compare `lastDataAt` (its modification time 
 
 Run it on the server via ssh (`pip install -e .` first, then `syncdata-tui` — bare `syncdata` in a terminal opens it too). It reads only `state/` every 1.5 s and never syncs itself:
 
+![syncdata terminal GUI](docs/syncdata-tui.png)
+
+Schematic view with a few disturbances:
+
 ```
 syncdata   running: 2   disturbances: 2   last cron: 13:04 (11 min)
 hyy :2204/:2205  Connection refused  for 23 h  5 instr. (visss1.., visss2..)  reported
