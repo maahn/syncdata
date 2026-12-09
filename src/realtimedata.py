@@ -75,7 +75,9 @@ def getRealtimeData(inst, kwargs):
                 local_path = f'{kwargs["realtimePath"]}/{os.path.basename(f)}'
                 print(inst, f, local_path)
                 try:
-                    scp.get(f, local_path=local_path)
+                    # keep the remote time stamp: the stale check (alerts.realtimeFileAge)
+                    # reads the mtime, a fetch time would hide a frozen camera
+                    scp.get(f, local_path=local_path, preserve_times=True)
                     fetched += 1
                 except Exception as e:
                     print(e)

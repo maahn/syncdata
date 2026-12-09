@@ -176,6 +176,7 @@ Add these options to instrument JSON files to enable real-time data fetching:
 | `realtimeFiles` | List of remote file paths to fetch |
 | `hangMaxHours` | Hours a sync may run before the "possibly hanging" alarm opens (default `2`). In `config.json` for all instruments, or in an instrument JSON for that one |
 | `realtimeMaxAge` | Alarm threshold in s: newest fetched realtime file older than this (default 7200 = 2 h) raises a freshness alarm for the realtime files |
+| `newDataIgnore` | Globs on the file name whose bytes are no new data for the no-new-data alarm, e.g. `["*_status.txt"]`; the default for all instruments can be set in config.json, without either every file counts |
 | `realtimeReport` | Remote command to generate a status report (output saved as HTML) |
 
 ### Example Configuration
@@ -194,6 +195,7 @@ The tool uses rsync with the following default options:
 - `-r` - Recursive
 - `-l` - Copy symlinks as symlinks
 - `-t` - Preserve modification times
+- `--size-only` - Compare files by size only. The NFS file server behind /projekt1 overwrites the modification time of freshly written files 20-40 s after rsync set it, so the time check rewrote the files of the last days at every run; with the size alone a file of the right size only gets its time set, which stays. A remote change that keeps the size is not fetched
 - `--chmod=F644,D755` - Set permissions on transferred files/dirs (configurable via `chmod` key)
 - `--chown=:drops` - Set group ownership on transferred files (configurable via `group` key)
 - `--stats` - Show transfer statistics
@@ -220,7 +222,7 @@ One disturbance per endpoint (host and port) instead of one message per instrume
 - messages start with `ERROR:` (a problem, also the reminders) or `RESOLVED:` (the end of a problem), so they can be told apart in the channel
 - reminds every 24 h while open (`alertsReminderHours` in `config.json`, `0` = no reminders, only the open and resolve messages), with the duration in the message
 - a busy lock means "already running" and is never a disturbance
-- no new data is handled like a lost connection: a run that transferred no bytes has the result `no_new_data` (red in the GUI). After 2 such runs in a row the instrument gets an `ERROR:` message ("without new data for ..."), reminders at `alertsReminderHours`, and `RESOLVED:` after 2 runs with data. It assumes that every instrument delivers new data at every run (hourly). A remote folder that does not exist is no error of its own, only the bytes count. Many instruments without data at once also count for the pile-up alarm
+- no new data is handled like a lost connection: a run that transferred no new bytes has the result `no_new_data` (red in the GUI). After 2 such runs in a row the instrument gets an `ERROR:` message ("without new data for ..."), reminders at `alertsReminderHours`, and `RESOLVED:` after 2 runs with data. It assumes that every instrument delivers new data at every run (hourly). A remote folder that does not exist is no error of its own, only the bytes count. New bytes are rsync's `Literal data` (files that rsync only compares again, e.g. after a changed time stamp on the server, bring none), without the files matching `newDataIgnore` (e.g. `["*_status.txt"]` for the daily status file a VISSS writes also while it does not record). Many instruments without data at once also count for the pile-up alarm
 - a run hanging much longer than usual (2 h) is an alarm of its own
 - realtime files that stopped updating are an alarm of their own: newest fetched file older than 2 h (per-instrument override `realtimeMaxAge`, s). Catches frozen sensors that still accept scp connections without producing new files. Resolves on its own when new files arrive
 - the realtime fetches (realtimedata.py) feed the same endpoints

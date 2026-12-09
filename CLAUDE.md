@@ -56,6 +56,7 @@ This is an automated rsync-based synchronization tool for scientific instrument 
    - Uses SCP (via paramiko) to fetch status files and reports
    - Writes its run status to `state/realtime/<instrument>.json` (a status of its own, so the data status is not overwritten; `StatusTracker(..., realtime=True)`), and the GUI shows it in the REALTIME column; its outcomes still feed the endpoint alerts (counted as `<instrument>#realtime`)
    - Loads the instrument configs via the shared `syncdata.loadInstruments` (unreadable ones are reported and skipped); keeps its own `ROOT` module global
+   - `scp.get(..., preserve_times=True)`: the stale check reads the mtime of the fetched files, the fetch time would hide a frozen camera
    - Configured via optional `realtimeFiles`, `realtimeReport`, and `realtimePath` keys in instrument JSON
 
 ### Configuration System
@@ -83,9 +84,10 @@ File naming convention: `<instrument_name>@<site_code>.json` (e.g., `visss1_lead
 ### Key Behavior Details
 
 **Rsync command structure** (in `sync()`):
-- Uses `/usr/bin/rsync -rlt --modify-window=2 --chmod=... --chown=:... --stats --timeout=45`
+- Uses `/usr/bin/rsync -rlt --size-only --modify-window=2 --chmod=... --chown=:... --stats --timeout=45`
+- `--size-only`: the NFS file server behind /projekt1 overwrites the mtime of freshly written files with "now" 20-40 s after rsync set it (all files of a batch get the same ns; no cron, no permissions). The time check then rewrote the files of the last days at every run, endlessly. With `--size-only` a file of the right size only gets its time set (`.f..t`, no data write), which the server keeps; a remote change that keeps the size is not fetched
 - `--info=progress2` is added when the local rsync supports it (>= 3.1.0, version-checked once); the percent is throttled into the run status (at most one write every 5 s)
-- No `-v`: the file lists made up about half of the history logs (4.76 M lines in 59 days). Instead `--info=name1 --out-format='FILE %n'` marks the file names; `execute_stdout` keeps those lines out of the log and the status gets `currentFile` (throttled with the percent, reset when the folder is done), shown in the GUI table and detail pane; `lastFile`/`lastFileAt`/`lastFileRun` keep the newest transferred file across runs (`lastFileRun` = the `start` of the run, so the GUI can tell "last sync" from "earlier")
+- No `-v`: the file lists made up about half of the history logs (4.76 M lines in 59 days). Instead `--info=name1 --out-format='FILE %l %n'` marks the file names (with their length); `execute_stdout` keeps those lines out of the log and the status gets `currentFile` (throttled with the percent, reset when the folder is done), shown in the GUI table and detail pane; `lastFile`/`lastFileAt`/`lastFileRun` keep the newest transferred file across runs (`lastFileRun` = the `start` of the run, so the GUI can tell "last sync" from "earlier")
 - SSH connection test performed before sync to validate multiplexing
 - Empty directories are removed after sync
 
@@ -97,8 +99,9 @@ File naming convention: `<instrument_name>@<site_code>.json` (e.g., `visss1_lead
 **Error handling**:
 - Connection failures: Sends Mattermost notification with traceback (per-run, until armed)
 - Zero-byte transfers: Sends Mattermost notification with rsync output (per-run, until armed)
+- New bytes = rsync `Literal data` (not `Total transferred file size`, which also counts files only compared again after a changed time stamp on the server: a dead VISSS looked like GBs per run), minus the length of transferred files matching `newDataIgnore` (globs on the file name, in the instrument JSON or as default in config.json, otherwise none; the VISSS JSONs set `["*_status.txt"]`, the daily status file a VISSS writes also while it does not record); ignored files are not shown as the last file either
 - Error kinds in the status: `connection`, `rsync_failed`, `partial`, `no_new_data`, `locked`, `cancelled` (SIGTERM; alerts ignore it)
-- A remote folder that does not exist (rsync `change_dir` failure, e.g. the new day) is no error of its own: only the transferred bytes decide, so a run without bytes is `no_new_data`, which counts like a lost connection (red, in the pile-up, alert after 2 runs in a row)
+- A remote folder that does not exist (rsync `change_dir` failure, e.g. the new day) is no error of its own: only the new bytes decide, so a run without them is `no_new_data`, which counts like a lost connection (red, in the pile-up, alert after 2 runs in a row)
 
 **Directory structure syncing**:
 - Monthly sync: constructs paths as `{remotePath}/{YYYY/MM}/`

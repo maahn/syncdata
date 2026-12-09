@@ -56,6 +56,71 @@ def testParseRsyncOutput(line, expected):
     assert syncdata.parseRsyncOutput("other line\n%s\n" % line) == expected
 
 
+def testParseRsyncOutputPrefersLiteralData():
+    # files only compared again (new time stamp on the server) are "Matched
+    # data": no new byte although "Total transferred file size" is large
+    output = (
+        "Number of regular files transferred: 157\n"
+        "Total transferred file size: 3.598.251.681 bytes\n"
+        "Literal data: 0 bytes\n"
+        "Matched data: 3.598.251.681 bytes\n"
+    )
+    assert syncdata.parseRsyncOutput(output) == 0
+    assert syncdata.parseRsyncOutput(output.replace("Literal data: 0", "Literal data: 1,644")) == 1644
+
+
+def testIgnoredFilesAreNoNewData(tmp_path, monkeypatch):
+    # a dead VISSS still writes its daily status file
+    monkeypatch.setenv("FAKE_RSYNC_FILES", "2026/12/x_20261207_status.txt")
+    monkeypatch.setenv("FAKE_RSYNC_SIZE", "1890")
+    monkeypatch.setenv("FAKE_RSYNC_BYTES", "1,890")
+    ignore = ["*_status.txt"]
+    _, error, transferred, _ = syncdata.sync(
+        str(tmp_path / "local"), "/remote/", "-p 2200", "user", "host.invalid", "",
+        ignore=ignore,
+    )
+    assert error is None and transferred == 0
+
+    # with real data next to it only the status file is taken off
+    monkeypatch.setenv("FAKE_RSYNC_FILES", "2026/12/x_20261207_status.txt a.mkv")
+    monkeypatch.setenv("FAKE_RSYNC_BYTES", "10,000")
+    _, _, transferred, _ = syncdata.sync(
+        str(tmp_path / "local"), "/remote/", "-p 2200", "user", "host.invalid", "",
+        ignore=ignore,
+    )
+    assert transferred == 10000 - 1890
+
+    # without a list (the default) every file counts
+    monkeypatch.setenv("FAKE_RSYNC_FILES", "2026/12/x_20261207_status.txt")
+    monkeypatch.setenv("FAKE_RSYNC_BYTES", "1,890")
+    _, _, transferred, _ = syncdata.sync(
+        str(tmp_path / "local"), "/remote/", "-p 2200", "user", "host.invalid", "",
+    )
+    assert transferred == 1890
+
+
+def testOnlyAStatusFileMeansNoNewData(anySync, instrument, monkeypatch):
+    import syncstate
+
+    instrument = dict(instrument, newDataIgnore=["*_status.txt"])
+    monkeypatch.setenv("FAKE_RSYNC_FILES", "x_20261207_status.txt")
+    monkeypatch.setenv("FAKE_RSYNC_SIZE", "1890")
+    monkeypatch.setenv("FAKE_RSYNC_BYTES", "1,890")
+    anySync(**instrument)
+    assert syncstate.readStatus("testinst@site")["result"] == "no_new_data"
+
+
+def testNewDataIgnoreDefaultComesFromConfig(anySync, instrument, monkeypatch):
+    import syncstate
+
+    monkeypatch.setitem(syncdata.CONFIG, "newDataIgnore", ["*.tmp"])
+    monkeypatch.setenv("FAKE_RSYNC_FILES", "a.tmp")
+    monkeypatch.setenv("FAKE_RSYNC_SIZE", "500")
+    monkeypatch.setenv("FAKE_RSYNC_BYTES", "500")
+    anySync(**instrument)
+    assert syncstate.readStatus("testinst@site")["result"] == "no_new_data"
+
+
 def testParseRsyncOutputWithoutStats():
     assert syncdata.parseRsyncOutput("rsync: connection unexpectedly closed") == 0
 
@@ -175,9 +240,10 @@ def testExecute_stdoutHandsFilesOnAndKeepsThemOutOfTheLog(tmp_path, capsys):
     script.chmod(0o755)
     files, percents = [], []
     code, output = syncdata.execute_stdout(
-        str(script), onProgress=percents.append, onFile=files.append
+        str(script), onProgress=percents.append,
+        onFile=lambda name, size: files.append((name, size)),
     )
-    assert files == ["a/b.jpg", "c.jpg"]
+    assert files == [("a/b.jpg", None), ("c.jpg", None)]
     assert percents == [45]
     assert "FILE" not in output
     assert "FILE" not in capsys.readouterr().out
@@ -201,7 +267,9 @@ def testSyncPassesTheCurrentFileToTheStatus(tmp_path, monkeypatch):
         tracker=tracker,
     )
     assert error is None
-    assert "--out-format='FILE %n'" in command
+    assert "--out-format='FILE %l %n'" in command
+    # the file server breaks freshly set mtimes: compare by size only
+    assert " --size-only " in command
     assert "FILE" not in output
     # the directory is skipped; the first file shows at once (the next ones
     # fall into the 5 s throttle), and the folder end resets it

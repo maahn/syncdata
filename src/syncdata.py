@@ -3,6 +3,7 @@
 
 import datetime
 import errno
+import fnmatch
 import glob
 import json
 import logging
@@ -141,7 +142,8 @@ def _readOutput(process, onProgress, onFile):
         fileMatch = RSYNC_FILE.match(line.rstrip("\n"))
         if fileMatch:
             if onFile is not None:
-                onFile(fileMatch.group(1))
+                size = fileMatch.group(1)
+                onFile(fileMatch.group(2), int(size) if size else None)
             continue
         print(line, end="", flush=True)
         output += line
@@ -154,8 +156,14 @@ def _readOutput(process, onProgress, onFile):
 
 # --info=progress2 prints updates on one line: " 1,234  45%   1.2MB/s  0:00:30"
 RSYNC_PROGRESS = re.compile(r"^\s*[\d,.]+ \s*(\d{1,3})%")
-# --out-format='FILE %n' prints one line per file that starts to transfer
-RSYNC_FILE = re.compile(r"^\s*FILE (.+)$")
+# --out-format='FILE %l %n' prints one line per file that starts to transfer,
+# with its length (the length is optional here, older lines carry none)
+RSYNC_FILE = re.compile(r"^\s*FILE (?:(\d+) )?(.+)$")
+
+# Files whose bytes are no new data, e.g. a status file an instrument writes
+# also while it does not measure: "newDataIgnore", a list of globs on the file
+# name, in the instrument JSON or as the default for all in config.json.
+# Without either every transferred file counts.
 
 
 _rsyncProgressSupported = None
@@ -378,6 +386,9 @@ def _runSync(hostPaths, **kwargs):
                             chmod=kwargs.get("chmod", "F644,D755"),
                             group=kwargs.get("group", "drops"),
                             tracker=tracker,
+                            ignore=kwargs.get(
+                                "newDataIgnore", CONFIG.get("newDataIgnore", [])
+                            ),
                         )
                         transferredBytes += b
                         if e is not None:
@@ -510,7 +521,7 @@ def daySync(daysAgo, **kwargs):
     return _runSync(hostPaths, mode="day", **kwargs)
 
 
-def sync(LocalPath, RemotePath, sshOptions, user, host, rsyncOptions, chmod="F644,D755", group="drops", tracker=None):
+def sync(LocalPath, RemotePath, sshOptions, user, host, rsyncOptions, chmod="F644,D755", group="drops", tracker=None, ignore=None):
     print("starting sync")
     try:
         mkdir_p(LocalPath)
@@ -530,9 +541,15 @@ def sync(LocalPath, RemotePath, sshOptions, user, host, rsyncOptions, chmod="F64
     # them out of the log and passes the current one on to the run status.
     progressSupported = rsyncSupportsProgress()
     infoOpt = "--info=progress2,name1" if progressSupported else "--info=name1"
-    progressOpt = "%s --out-format='FILE %%n' " % infoOpt
+    progressOpt = "%s --out-format='FILE %%l %%n' " % infoOpt
+    # --size-only: the file server (/projekt1, NFS) sets the mtime of freshly
+    # written files to "now" some 20-40 s after rsync has set it, so the time
+    # check found the files of the last days changed at every run and wrote
+    # them again (GBs of "Matched data", the time broken anew each time). With
+    # the size alone a file with the right size only gets its time set, which
+    # the server keeps. A remote change that keeps the size is not fetched.
     command = (
-        "%s -rlt %s--modify-window=2 %s %s --stats --timeout=%s %s -e 'ssh %s' %s@%s:%s %s"
+        "%s -rlt --size-only %s--modify-window=2 %s %s --stats --timeout=%s %s -e 'ssh %s' %s@%s:%s %s"
         % (RSYNC_BIN, progressOpt, chmodOpt, chownOpt, sshTimeout, rsyncOptions, sshOptions, user, host, RemotePath, LocalPath)
     )
     print(command)
@@ -543,6 +560,9 @@ def sync(LocalPath, RemotePath, sshOptions, user, host, rsyncOptions, chmod="F64
     # a status write per progress or file line would be too much for NFS; at
     # most one update every 5 s, carrying the latest file name
     live = {"last": 0.0, "file": None}
+    # bytes of transferred files that are no new data (newDataIgnore)
+    ignored = {"bytes": 0}
+    ignore = ignore or []
 
     def lastFileFields():
         """The newest file of this run, remembered across runs: lastFileRun
@@ -566,9 +586,14 @@ def sync(LocalPath, RemotePath, sshOptions, user, host, rsyncOptions, chmod="F64
         if tracker is not None:
             writeLive(progress=percent)
 
-    def onFile(name):
+    def onFile(name, size=None):
         if name == "." or name.endswith("/"):  # directories are no transfers
             return
+        if size and any(
+            fnmatch.fnmatch(os.path.basename(name), pattern) for pattern in ignore
+        ):
+            ignored["bytes"] += size
+            return  # neither new data nor worth showing as the last file
         live["file"] = name
         if tracker is not None:
             writeLive()
@@ -588,7 +613,7 @@ def sync(LocalPath, RemotePath, sshOptions, user, host, rsyncOptions, chmod="F64
             print(error)
         # rsync reports stats also after partial failures such as code 23, and
         # what it transferred before a failure is on disk either way
-        transferredBytes = parseRsyncOutput(syncResult)
+        transferredBytes = max(0, parseRsyncOutput(syncResult) - ignored["bytes"])
 
     if tracker is not None:
         # this folder is done
@@ -610,12 +635,24 @@ def sync(LocalPath, RemotePath, sshOptions, user, host, rsyncOptions, chmod="F64
 
 
 def parseRsyncOutput(syncResult):
+    """New bytes of one rsync run.
+
+    "Literal data" is what really came over the wire as new content.
+    "Total transferred file size" also counts files that rsync only compared
+    again (e.g. after a changed time stamp on the server: "Matched data", no
+    new byte), so a dead instrument looked like one delivering GBs every run.
+    It is only the fallback when "Literal data" is missing.
+    """
+    found = {}
     for line in syncResult.split("\n"):
-        if line.startswith("Total transferred file size"):
-            transferredBytes = float(
-                line.split(" ")[-2].replace(",", "").replace(".", "")
-            )
-            return transferredBytes
+        for key in ("Literal data", "Total transferred file size"):
+            if line.startswith(key + ":"):
+                found[key] = float(
+                    line.split(" ")[-2].replace(",", "").replace(".", "")
+                )
+    for key in ("Literal data", "Total transferred file size"):
+        if key in found:
+            return found[key]
     print("Could not parse rsync output")
     return 0
 

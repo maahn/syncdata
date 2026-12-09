@@ -57,7 +57,8 @@ class FakeScp:
     def __init__(self, fail=False):
         self.fail = fail
 
-    def get(self, remote, local_path=None):
+    def get(self, remote, local_path=None, preserve_times=False):
+        self.preserveTimes = preserve_times
         if self.fail:
             raise OSError("scp failed")
 
@@ -112,6 +113,20 @@ def testStatusIsWrittenOnSuccess(sandbox, monkeypatch):
     assert status["running"] is False
     # quicklooks are not instrument data: the no-data alarm is untouched
     assert status["lastDataAt"] is None
+
+
+def testRealtimeFilesKeepTheRemoteTimeStamp(sandbox, monkeypatch):
+    # the stale check reads the mtime: a fetch time would hide a frozen camera
+    clients = []
+
+    def factory(transport, socket_timeout=None):
+        clients.append(FakeScp())
+        return clients[-1]
+
+    monkeypatch.setattr(realtimedata, "createSSHClient", fakeClient())
+    monkeypatch.setattr(realtimedata, "SCPClient", factory)
+    realtimedata.getRealtimeData("inst@site", config())
+    assert clients and clients[0].preserveTimes is True
 
 
 def testStatusRecordsConnectionFailure(sandbox, monkeypatch):
